@@ -114,15 +114,20 @@
       };
     }
     if (isNight) {
+      const lunar = limno.lunar || {};
+      const moonLux = lunar.nightMoonLux ?? 0.02;
+      const effNightLux = Math.min(0.32, 0.025 + moonLux * 1.15);
+      const isBrightMoon = effNightLux >= 0.14;
+      const moonTag = lunar.phaseName ? ` · ${lunar.phaseName} (${lunar.illuminationPct}%)` : '';
       return {
         phase: 'night',
         hr,
-        surfaceLux: 0.04,
+        surfaceLux: Number(effNightLux.toFixed(3)),
         isTwilight: false,
         isNight: true,
         afternoonWarmth: 0,
-        lowLightScore: 0.94,
-        label: 'Dark / Night'
+        lowLightScore: isBrightMoon ? 0.84 : 0.97,
+        label: `Dark / Night${moonTag}`
       };
     }
     if (cloud >= 0.55) {
@@ -394,6 +399,23 @@
     if (limno.liveWindSpeed >= 7 && limno.liveWindSpeed <= 24) score += 6;
     else if (limno.liveWindSpeed > 32) score -= 8;
 
+    // Live River Inflow Surge (Aragvi/Iori), Rain Runoff & Lunar/Solunar bio-optics
+    const inflowSurge = limno.inflowSurge || 0;
+    if (inflowSurge >= 0.25) {
+      score += speciesId === 'perch' && (limno.runoffIndex || 0) > 0.65 ? -3 : Math.min(6, Math.round(inflowSurge * 5));
+    }
+    if ((limno.runoffIndex || 0) > 0.55) {
+      score += speciesId === 'zander' ? 5 : speciesId === 'perch' ? -6 : 1;
+    }
+    const lunar = limno.lunar;
+    if (lunar) {
+      const solBoost = Math.round((lunar.solunarScore || 0) * 5);
+      score += solBoost;
+      if (light.isNight && speciesId === 'zander') {
+        score += (lunar.nightMoonLux || 0) < 0.06 ? 6 : -3;
+      }
+    }
+
     const logCal = computeFieldLogActivityAdjustment(limno, speciesId, light, fieldLogs);
     score += spawnFeedAdj + logCal.delta;
     score = Math.round(Math.max(12, Math.min(96, score)));
@@ -436,6 +458,15 @@
 
     if (logCal.matchedCount > 0 && logCal.delta !== 0) {
       reasons.push(`Calibrated by ${logCal.matchedCount} real field log${logCal.matchedCount > 1 ? 's' : ''} (${fmtSign(logCal.delta)}%).`);
+    }
+    if ((limno.inflowSurge || 0) >= 0.30) {
+      reasons.push(`Active Aragvi/Iori discharge surge (${limno.aragviM3s} + ${limno.ioriM3s} m³/s) strengthens inflow bait seams.`);
+    }
+    if ((limno.rain72h || 0) >= 4.0) {
+      reasons.push(`${limno.rain72h}mm 72h rainfall adds nearshore runoff stain.`);
+    }
+    if (lunar && lunar.solunarWindow !== 'Between Transits') {
+      reasons.push(`${lunar.solunarWindow} (${lunar.phaseName} ${lunar.illuminationPct}%).`);
     }
 
     let cadenceAdvice = '';
@@ -492,11 +523,27 @@
         };
       });
 
-    // Wind & pressure activity modifiers
+    // Wind, pressure, river surge, rain runoff & Sentinel-2 satellite modifiers
     const windActive = clamp01(limno.liveWindSpeed / 22);
     const harshWind = clamp01((limno.liveWindSpeed - 22) / 18);
     const isPassive = activity.activityScore <= 44;
     const pressMod = limno.pressureDelta12h < -1.2 ? 1.08 : isPassive ? 0.90 : 1.0;
+    const inflowSurge = limno.inflowSurge || 0;
+    const runoffIndex = limno.runoffIndex || 0;
+    const sat = options.sentinel2 && options.sentinel2.hasRaster ? options.sentinel2 : null;
+    const waveResuspArr = windFields.waveResuspension || null;
+
+    function sampleSentinelAt(c, r) {
+      if (!sat) return null;
+      const [mx, my] = bath.cellToMeters(c, r);
+      const [lon, lat] = bath.toLonLat(mx, my);
+      if (lon < sat.minLon || lon > sat.maxLon || lat < sat.minLat || lat > sat.maxLat) return null;
+      const sc = Math.min(sat.cols - 1, Math.max(0, Math.round(((lon - sat.minLon) / (sat.maxLon - sat.minLon)) * (sat.cols - 1))));
+      const sr = Math.min(sat.rows - 1, Math.max(0, Math.round(((sat.maxLat - lat) / (sat.maxLat - sat.minLat)) * (sat.rows - 1))));
+      const sIdx = sr * sat.cols + sc;
+      if (sat.ndtiGrid[sIdx] == null) return null;
+      return { ndti: sat.ndtiGrid[sIdx], ndci: sat.ndciGrid[sIdx] ?? 0.2 };
+    }
 
     // Optimal depth target readout for HUD
     let targetDepthLabel = '';
@@ -512,15 +559,26 @@
       const wd = weedDensity[i];
       const we = weedEdgeScore[i];
       const hb = hardBottom[i];
-      const inf = inflowWeight[i];
+      const infBase = inflowWeight[i];
+      const inf = Math.min(1.4, infBase * (1 + inflowSurge * 0.65));
       const nwc = nwCoolingWeight[i];
       const windw = windFields.windward[i];
       const leew = windFields.leeward[i];
       const bFac = basinFactor[i]; // 0 SE -> 1 NW
       const sandy = sandyFloor ? sandyFloor[i] : 0;
       const baseTurb = baseTurbidity ? baseTurbidity[i] : 0.18;
-      // Wind waves stir up sandy upper Small Sea and shallow banks
-      let turb = clamp01(baseTurb + windw * windActive * (0.14 + sandy * 0.22) + sandy * windActive * 0.08);
+      const waveResusp = waveResuspArr ? waveResuspArr[i] : 0;
+      const nearShoreRunoff = Math.exp(-sd / 155) * runoffIndex * 0.36;
+      const inflowMud = inf * inflowSurge * 0.22;
+      // Orbital wave bottom stirring + windward bank wave churn + rain runoff mud + inflow sediment
+      let turb = clamp01(baseTurb + waveResusp * (0.24 + sandy * 0.24) + windw * windActive * (0.09 + sandy * 0.10) + nearShoreRunoff + inflowMud);
+      let chlProdBoost = 1.0;
+      const satSample = sampleSentinelAt(c, r);
+      if (satSample) {
+        // Blend live Sentinel-2 10m NDTI water clarity + NDCI chlorophyll forage productivity
+        turb = clamp01(turb * 0.58 + satSample.ndti * 0.42);
+        chlProdBoost = 1.0 + Math.max(0, satSample.ndci - 0.18) * 0.18;
+      }
       let logSpatialMult = 1.0;
       if (logsM.length > 0) {
         const [cxM, cyM] = bath.cellToMeters(c, r);
@@ -673,7 +731,7 @@
         score *= neutralSweetSpot * fogAmbush;
       }
 
-      raw[i] = clamp01(score * pressMod * logSpatialMult);
+      raw[i] = clamp01(score * pressMod * chlProdBoost * logSpatialMult);
       }
     }
 
@@ -810,18 +868,26 @@
       }
       const shoreQuality = 0.65 * castFish + 0.35 * clamp01(castDepth / 8.0);
 
+      // Actual open-water upwind fetch & SMB incoming wave height at castable nearshore zone
+      const shoreFetchM = bath.computeWaterFetchAt ? bath.computeWaterFetchAt(mx + nx * 35, my + ny * 35, ux, uy) : 100;
+      const effWindAtBank = windSpeed * (1 - 0.55 * ridgeShelter);
+      const shoreWaveM = (bath.smbWaveMetrics && backWindDot < 0.25)
+        ? bath.smbWaveMetrics(effWindAtBank, shoreFetchM, Math.max(1.5, castDepth)).hs
+        : 0;
+      const wavePenalty = clamp01((shoreWaveM - 0.14) / 0.32) * 0.24;
+
       let rawScore;
       if (windSpeed < 6) {
         // Light/calm wind: gentle wind-from-back + hill shelter + fishable water
         rawScore = 0.22 + backWindDot * 0.34 + ridgeShelter * 0.14 + (shoreQuality - 0.30) * 0.35;
       } else {
-        // Moderate to strong wind: wind at back + mountain/ridge wind-block determine shore safety
+        // Moderate to strong wind: wind at back + mountain/ridge wind-block + wave fetch determine shore safety
         const windFactor = clamp01((windSpeed - 6) / 24);
         const windWeight = Math.min(0.92, 0.50 + windFactor * 0.34);
         const ridgeBonus = ridgeShelter * (0.24 + windFactor * 0.24);
         // Flat open plains/dams lose stability in stronger gusts unless wind is squarely at back
         const flatExposurePenalty = (1 - ridgeShelter) * windFactor * Math.max(0, 0.45 - backWindDot) * 0.18;
-        rawScore = backWindDot * windWeight + ridgeBonus - flatExposurePenalty + (shoreQuality - 0.30) * 0.30;
+        rawScore = backWindDot * windWeight + ridgeBonus - flatExposurePenalty - wavePenalty + (shoreQuality - 0.30) * 0.30;
       }
 
       rawSegs.push({
@@ -1037,6 +1103,8 @@
     const { idx, depth: bottomDepth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight, sandyFloor } = sample;
     const windw = cloudResult.windFields.windward[idx] || 0;
     const leew = cloudResult.windFields.leeward[idx] || 0;
+    const spotFetchM = Math.round((cloudResult.windFields.fetchDist && cloudResult.windFields.fetchDist[idx]) || 120);
+    const spotWaveM = Number((((cloudResult.windFields.waveHeight && cloudResult.windFields.waveHeight[idx]) || 0)).toFixed(2));
     const speciesId = cloudResult.speciesId;
     const light = cloudResult.light;
     const concPct = Math.round((cloudResult.cloudField[idx] || 0) * 100);
@@ -1173,20 +1241,22 @@
     let currentEffectLabel = 'Calm / Minimal Wind Drift';
     let currentNarrative = 'Low wind shear; depth selection is governed primarily by baseline thermal profile and bottom structure.';
     if (inflowWeight > 0.38) {
-      currentEffectLabel = 'Cold Oxygenated Inflow Plume';
+      currentEffectLabel = (limno.inflowSurge || 0) >= 0.30
+        ? `Surging Cold Inflow Plume (${limno.aragviM3s}/${limno.ioriM3s} m³/s)`
+        : 'Cold Oxygenated Inflow Plume';
       currentNarrative = `River inflow cools local water slightly and boosts DO (~${bestSlice.do.toFixed(1)} mg/L), drawing baitfish and active predators.`;
     } else if (windw > 0.22 && limno.liveWindSpeed >= 7) {
       const chillStr = coldWindChill <= -0.25 ? `${coldWindChill.toFixed(1)}°C cold surface chill` : 'wind-driven mixing';
       const tiltStr = tiltM > 0.35 ? `, pushing thermocline down +${tiltM.toFixed(1)}m` : '';
-      currentEffectLabel = `Windward Cold Current (${limno.liveWindCardinal} ${limno.liveWindSpeed} km/h)`;
-      currentNarrative = `Onshore wind creates ${chillStr} down to ~${windCurrentMixDepth.toFixed(1)}m${tiltStr}. Baitfish wash onto this bank while predators hold at ${recMinZ.toFixed(1)}–${recMaxZ.toFixed(1)}m.`;
+      currentEffectLabel = `Windward Cold Current (${limno.liveWindCardinal} ${limno.liveWindSpeed} km/h · ${spotWaveM.toFixed(2)}m wave)`;
+      currentNarrative = `Over ${spotFetchM}m open fetch, onshore wind creates ${chillStr} down to ~${windCurrentMixDepth.toFixed(1)}m${tiltStr}. Baitfish wash onto this bank while predators hold at ${recMinZ.toFixed(1)}–${recMaxZ.toFixed(1)}m.`;
     } else if (leew > 0.22 && limno.liveWindSpeed >= 9) {
       const tiltStr = tiltM < -0.35 ? ` with subtle upwelling (${tiltM.toFixed(1)}m thermocline lift)` : '';
-      currentEffectLabel = `Sheltered Leeward Current (${limno.liveWindCardinal} offshore)`;
+      currentEffectLabel = `Sheltered Leeward Current (${limno.liveWindCardinal} offshore · ${spotWaveM.toFixed(2)}m ripple)`;
       currentNarrative = `Offshore wind skims surface water away${tiltStr}, leaving calmer, clearer ambush pockets along ${recMinZ.toFixed(1)}–${recMaxZ.toFixed(1)}m.`;
     } else if (limno.liveWindSpeed >= 12) {
-      currentEffectLabel = `Open-Water Wind Drift (${limno.liveWindSpeed} km/h)`;
-      currentNarrative = `Cross-basin wind mixes the top ${windCurrentMixDepth.toFixed(1)}m and pushes pelagic bleak schools along contour edges.`;
+      currentEffectLabel = `Open-Water Wind Drift (${limno.liveWindSpeed} km/h · ${spotWaveM.toFixed(2)}m wave)`;
+      currentNarrative = `Across ${spotFetchM}m fetch, cross-basin wind mixes the top ${windCurrentMixDepth.toFixed(1)}m and pushes pelagic bleak schools along contour edges.`;
     }
 
     // Find nearest landmark name for display
@@ -1231,6 +1301,8 @@
       spotLabel,
       bottomDepth: Number(bottomDepth.toFixed(1)),
       shoreDistM: Math.round(shoreDist),
+      fetchM: spotFetchM,
+      waveHeightM: spotWaveM,
       concPct,
       turbidityPct,
       waterClarityLabel,

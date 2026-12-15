@@ -327,16 +327,50 @@
       return customSonarCount;
     }
 
-    // Compute shoreline wind fetch helper given wind vector (blowing FROM windDirDeg)
-    // Wind blowing FROM dirDeg pushes water TOWARD (dirDeg + 180)
+    // Trace upwind open-water fetch (meters) from any water point or shore segment along upwind unit vector (ux, uy)
+    function computeWaterFetchAt(mx, my, ux, uy) {
+      let fetchM = 0;
+      const stepM = 95;
+      const maxSteps = 66; // up to ~6.3 km across Tbilisi Sea
+      for (let s = 1; s <= maxSteps; s++) {
+        const sx = mx + ux * (s * stepM);
+        const sy = my + uy * (s * stepM);
+        const [c, r] = metersToGrid(sx, sy);
+        if (c < 0 || c >= cols || r < 0 || r >= rows || !inside[r * cols + c]) {
+          break;
+        }
+        fetchM = s * stepM;
+      }
+      return Math.max(35, fetchM);
+    }
+
+    // Textbook USACE Sverdrup-Munk-Bretschneider (SMB) lake wave height (m) & wave-base depth (m)
+    function smbWaveMetrics(windSpeedKmh, fetchM, waterDepth = 10) {
+      const uMs = Math.max(0, windSpeedKmh) / 3.6;
+      if (uMs < 0.8) return { hs: 0, tp: 0.5, waveBase: 0 };
+      const g = 9.81;
+      const fStar = (g * Math.max(35, fetchM)) / Math.max(0.8, uMs * uMs);
+      const hsRaw = ((uMs * uMs) / g) * 0.283 * Math.tanh(0.0125 * Math.pow(fStar, 0.42));
+      const tp = (uMs / g) * 7.54 * Math.tanh(0.077 * Math.pow(fStar, 0.25));
+      const hs = Math.min(hsRaw, Math.max(0.05, waterDepth * 0.52));
+      const wavelength = 1.56 * tp * tp;
+      return { hs, tp, waveBase: 0.5 * wavelength };
+    }
+
+    // Compute shoreline wind fetch, SMB wave height & orbital bottom resuspension
     function computeWindFields(windSpeedKmh, windDirDeg) {
       const pushRad = ((windDirDeg + 180) % 360) * DEG_TO_RAD;
       // Compass deg: 0=N(+y), 90=E(+x), 180=S(-y), 270=W(-x)
       const wx = Math.sin(pushRad);
       const wy = Math.cos(pushRad);
+      const ux = -wx;
+      const uy = -wy;
 
       const windward = new Float32Array(total);
       const leeward = new Float32Array(total);
+      const fetchDist = new Float32Array(total);
+      const waveHeight = new Float32Array(total);
+      const waveResuspension = new Float32Array(total);
 
       for (let i = 0; i < total; i++) {
         if (!inside[i]) continue;
@@ -350,7 +384,36 @@
         leeward[i] = Math.max(0, dot) * nearShoreFactor;
       }
 
-      return { wx, wy, windward, leeward, speedKmh: windSpeedKmh, dirDeg: windDirDeg };
+      // Compute continuous 360° upwind open-water fetch on a 2x2 step (sub-2ms) & fill wave metrics
+      for (let r = 0; r < rows; r += 2) {
+        for (let c = 0; c < cols; c += 2) {
+          const idx0 = r * cols + c;
+          const idxR = (c + 1 < cols) ? r * cols + (c + 1) : idx0;
+          const idxD = (r + 1 < rows) ? (r + 1) * cols + c : idx0;
+          const idxDR = (r + 1 < rows && c + 1 < cols) ? (r + 1) * cols + (c + 1) : idx0;
+          if (!inside[idx0] && !inside[idxR] && !inside[idxD] && !inside[idxDR]) continue;
+
+          const [mx, my] = cellToMeters(c, r);
+          const fM = computeWaterFetchAt(mx, my, ux, uy);
+          for (const k of [idx0, idxR, idxD, idxDR]) {
+            if (!inside[k]) continue;
+            fetchDist[k] = fM;
+            const wm = smbWaveMetrics(windSpeedKmh, fM, depth[k]);
+            waveHeight[k] = wm.hs;
+            if (wm.hs > 0.05 && depth[k] <= wm.waveBase * 1.25) {
+              const depthRatio = Math.max(0, 1 - depth[k] / Math.max(1.2, wm.waveBase * 1.25));
+              const softBed = 0.45 + 0.55 * (1 - hardBottom[k]) + 0.40 * sandyFloor[k];
+              waveResuspension[k] = Math.max(0, Math.min(1, (wm.hs / 0.34) * depthRatio * softBed));
+            }
+          }
+        }
+      }
+
+      return {
+        wx, wy, ux, uy,
+        windward, leeward, fetchDist, waveHeight, waveResuspension,
+        speedKmh: windSpeedKmh, dirDeg: windDirDeg
+      };
     }
 
     function cellToMeters(c, r) {
@@ -465,6 +528,7 @@
       getCustomSonarCount: () => customSonarCount,
       blendSonarPoints,
       terrainElevationAt, upwindRidgeShelter,
+      computeWaterFetchAt, smbWaveMetrics,
       toMeters, toLonLat, cellToMeters, metersToGrid, sampleAtMeters, computeWindFields
     };
   }

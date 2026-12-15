@@ -19,6 +19,7 @@
       lightOverride: 'auto'
     },
     limno: null,
+    sentinel2: null,
     cloudResult: null,
     selectedAreaRank: null,
     hoverSample: null,
@@ -89,12 +90,27 @@
     if (state.overrides.seasonHint !== null) ov.seasonHint = state.overrides.seasonHint;
     ov.timeMinutes = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
 
+    // Anchor water surface temperature using most recent field log temperature (<= 14 days old)
+    if (Array.isArray(state.fieldLogs) && state.fieldLogs.length > 0 && state.overrides.forcedSurfTemp === null) {
+      const nowMs = Date.now();
+      let bestAnchor = null;
+      for (const lg of state.fieldLogs) {
+        if (typeof lg.waterTemp === 'number' && Number.isFinite(lg.waterTemp) && lg.date) {
+          const ageDays = Math.max(0, (nowMs - new Date(lg.date).getTime()) / 86400000);
+          if (ageDays <= 14 && (!bestAnchor || ageDays < bestAnchor.ageDays)) {
+            bestAnchor = { temp: lg.waterTemp, ageDays };
+          }
+        }
+      }
+      if (bestAnchor) ov.waterTempAnchor = bestAnchor;
+    }
+
     state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov);
     state.cloudResult = window.TbilisiEcology.evaluateSpeciesCloudField(
       bath,
       state.limno,
       state.speciesId,
-      { lightOverride: state.overrides.lightOverride, fieldLogs: state.fieldLogs }
+      { lightOverride: state.overrides.lightOverride, fieldLogs: state.fieldLogs, sentinel2: state.sentinel2 }
     );
     state.nextWindow = window.TbilisiEcology.findNextGoodWindow(
       state.weatherData,
@@ -196,7 +212,7 @@
       <div class="spot-current-box">
         <strong>${sp.currentEffectLabel}:</strong> ${sp.currentNarrative}
       </div>
-      <div class="spot-advice" style="margin-bottom:5px"><strong>Optics &amp; Clarity:</strong> ${sp.waterClarityLabel} (${sp.turbidityPct}% turbidity) · ${sp.underwaterLuxLabel} at ${sp.bestZ}m.</div>
+      <div class="spot-advice" style="margin-bottom:5px"><strong>Optics &amp; Clarity:</strong> ${sp.waterClarityLabel} (${sp.turbidityPct}% turbidity) · ${sp.underwaterLuxLabel} at ${sp.bestZ}m · Fetch ${sp.fetchM}m / Wave ${sp.waveHeightM.toFixed(2)}m.</div>
       <div class="spot-advice"><strong>Rig &amp; Depth Advice:</strong> ${sp.depthAdvice}</div>
     `;
   }
@@ -298,6 +314,34 @@
       strip.style.display = 'none';
     }
 
+    // Live Hydrology (Aragvi/Iori), Rain Runoff, Lunar & Sentinel-2 Telemetry Strip
+    const hydroStrip = document.getElementById('hydroStrip');
+    if (hydroStrip) {
+      const surgePct = Math.round((limno.inflowSurge || 0) * 100);
+      const runoffPct = Math.round((limno.runoffIndex || 0) * 100);
+      const sat = state.sentinel2;
+      const satStr = sat && sat.hasRaster
+        ? `S2 ${sat.date} (${sat.cloudCover}% cld)`
+        : sat && sat.date
+          ? `S2 ${sat.date}`
+          : 'S2 Syncing...';
+      const lunar = limno.lunar || {};
+      hydroStrip.innerHTML = `
+        <div class="station-chip hydro-chip ${(limno.inflowSurge || 0) >= 0.3 ? 'surge' : ''}">
+          <strong>Inflows (GloFAS)</strong>
+          Aragvi ${limno.aragviM3s ?? '--'} · Iori ${limno.ioriM3s ?? '--'} m³/s${surgePct >= 25 ? ' · Surge' : ''}
+        </div>
+        <div class="station-chip hydro-chip">
+          <strong>Rain &amp; Runoff</strong>
+          24h: ${limno.rain24h ?? 0}mm · 72h: ${limno.rain72h ?? 0}mm (${runoffPct}%)
+        </div>
+        <div class="station-chip hydro-chip">
+          <strong>Moon &amp; Satellite</strong>
+          ${lunar.phaseName || 'Moon'} ${lunar.illuminationPct ?? '--'}% · ${satStr}
+        </div>
+      `;
+    }
+
     // Scrub timeline label
     const scrubBadge = document.getElementById('scrubTimeBadge');
     const scrubLabel = document.getElementById('scrubLabel');
@@ -375,6 +419,18 @@
       pill.classList.add('offline');
       txt.textContent = 'Offline Climatology';
       recomputeModel();
+    }
+  }
+
+  async function syncSentinel2() {
+    try {
+      const sat = await window.TbilisiWeather.fetchLatestSentinel2(window.TBILISI_DATA.bounds);
+      if (sat) {
+        state.sentinel2 = sat;
+        recomputeModel();
+      }
+    } catch (err) {
+      console.warn('Sentinel-2 clarity sync skipped:', err);
     }
   }
 
@@ -1092,6 +1148,7 @@
   } catch (_) {}
   recomputeModel();
   syncLiveWeather();
+  syncSentinel2();
   setInterval(syncLiveWeather, 15 * 60 * 1000); // auto-update every 15 min
   requestAnimationFrame(animate);
 })();

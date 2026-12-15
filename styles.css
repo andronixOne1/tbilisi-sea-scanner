@@ -563,6 +563,15 @@ input[type="range"] {
   margin-bottom: 1px;
 }
 
+.hydro-chip {
+  background: rgba(14, 24, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.16);
+}
+
+.hydro-chip.surge {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
 /* Suggestions */
 .suggestions-list {
   display: flex;

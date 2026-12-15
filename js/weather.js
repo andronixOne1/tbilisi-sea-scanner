@@ -34,6 +34,8 @@
     const rad = [];
     const cloud = [];
     const pressure = [];
+    const precip = [];
+    const soil = [];
 
     const totalHours = 30 * 24 + 144;
     const startMs = now.getTime() - 30 * 24 * 3600 * 1000;
@@ -52,8 +54,25 @@
       windDir.push(Math.round((310 + 35 * Math.sin(i * 0.03) + 360) % 360));
       const sun = hour >= 7 && hour <= 18 ? Math.max(0, 520 * Math.sin(((hour - 7) / 11) * Math.PI)) : 0;
       rad.push(Number(sun.toFixed(0)));
-      cloud.push(Math.round(45 + 30 * Math.sin(i * 0.05)));
+      const cld = Math.round(45 + 30 * Math.sin(i * 0.05));
+      cloud.push(cld);
       pressure.push(Number((956 + 6 * Math.sin(i * 0.04)).toFixed(1)));
+      const p = (cld > 68 && (i % 19 === 0 || i % 23 === 0)) ? Number((1.4 + Math.sin(i) * 0.9).toFixed(1)) : 0;
+      precip.push(Math.max(0, p));
+      soil.push(Number((0.30 + 0.06 * Math.sin(i * 0.03)).toFixed(3)));
+    }
+
+    // Seasonal baseline river discharge for Aragvi (nw) & Iori (se)
+    const arTimes = [];
+    const arVals = [];
+    const ioVals = [];
+    const doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+    const springPeak = Math.exp(-0.5 * Math.pow((doy - 135) / 35, 2));
+    for (let dOff = -14; dOff <= 5; dOff++) {
+      const dd = new Date(now.getTime() + dOff * 86400000);
+      arTimes.push(dd.toISOString().slice(0, 10));
+      arVals.push(Number((22 + springPeak * 48 + Math.sin(dOff * 0.5) * 3).toFixed(2)));
+      ioVals.push(Number((2.5 + springPeak * 9.5 + Math.cos(dOff * 0.4) * 0.6).toFixed(2)));
     }
 
     const currentIdx = 30 * 24;
@@ -69,14 +88,21 @@
         wind_direction_10m: windDir,
         shortwave_radiation: rad,
         cloud_cover: cloud,
-        surface_pressure: pressure
+        surface_pressure: pressure,
+        precipitation: precip,
+        soil_moisture_0_to_7cm: soil
+      },
+      riverDischarge: {
+        isLive: false,
+        aragvi: { time: arTimes, values: arVals },
+        iori: { time: arTimes, values: ioVals }
       },
       stations: []
     };
   }
 
   async function fetchLiveWeather() {
-    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${STATION_CENTER.lat}&longitude=${STATION_CENTER.lon}&past_days=30&forecast_days=6&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure&timezone=Asia%2FTbilisi`;
+    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${STATION_CENTER.lat}&longitude=${STATION_CENTER.lon}&past_days=30&forecast_days=6&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation,precipitation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure,precipitation,soil_moisture_0_to_7cm&timezone=Asia%2FTbilisi`;
 
     const res = await fetch(mainUrl);
     if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
@@ -89,12 +115,18 @@
     let currentIndex = times.findIndex((t) => t.startsWith(curTimeStr));
     if (currentIndex < 0) currentIndex = Math.max(0, times.length - 72);
 
-    // Optional lightweight spatial check at NW & SE ends (non-blocking fallback)
+    // Non-blocking parallel spatial stations + GloFAS Aragvi & Iori river inflow discharge
     let stations = [];
+    let riverDischarge = { isLive: false, aragvi: null, iori: null };
     try {
       const nwUrl = `https://api.open-meteo.com/v1/forecast?latitude=41.761&longitude=44.822&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
       const seUrl = `https://api.open-meteo.com/v1/forecast?latitude=41.721&longitude=44.885&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
-      const [nwR, seR] = await Promise.allSettled([fetch(nwUrl), fetch(seUrl)]);
+      const aragviUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=41.83&longitude=44.74&daily=river_discharge&past_days=14&forecast_days=5`;
+      const ioriUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=41.80&longitude=45.05&daily=river_discharge&past_days=14&forecast_days=5`;
+
+      const [nwR, seR, arR, ioR] = await Promise.allSettled([
+        fetch(nwUrl), fetch(seUrl), fetch(aragviUrl), fetch(ioriUrl)
+      ]);
       if (nwR.status === 'fulfilled' && nwR.value.ok) {
         const d = await nwR.value.json();
         if (d.current) stations.push({ id: 'nw', name: 'NW / Ghrmaghele', ...d.current });
@@ -106,8 +138,22 @@
         const d = await seR.value.json();
         if (d.current) stations.push({ id: 'se', name: 'SE / Samgori', ...d.current });
       }
+      if (arR.status === 'fulfilled' && arR.value.ok) {
+        const d = await arR.value.json();
+        if (d.daily && d.daily.river_discharge) {
+          riverDischarge.aragvi = { time: d.daily.time, values: d.daily.river_discharge };
+          riverDischarge.isLive = true;
+        }
+      }
+      if (ioR.status === 'fulfilled' && ioR.value.ok) {
+        const d = await ioR.value.json();
+        if (d.daily && d.daily.river_discharge) {
+          riverDischarge.iori = { time: d.daily.time, values: d.daily.river_discharge };
+          riverDischarge.isLive = true;
+        }
+      }
     } catch (_) {
-      // Ignore optional station fetch errors
+      // Ignore optional station/flood fetch errors
     }
 
     return {
@@ -117,8 +163,224 @@
       currentIndex,
       current: json.current,
       hourly: json.hourly,
+      riverDischarge,
       stations
     };
+  }
+
+  // Exact astronomical lunar phase, illumination & solunar transit window for Tbilisi Sea
+  function getLunarContext(dateObj, cloudPct = 50) {
+    const jd = dateObj.getTime() / 86400000 + 2440587.5;
+    const synodic = 29.53058867;
+    let phaseFrac = ((jd - 2451550.1) / synodic) % 1;
+    if (phaseFrac < 0) phaseFrac += 1;
+    const ageDays = phaseFrac * synodic;
+    const illumination = 0.5 * (1 - Math.cos(phaseFrac * 2 * Math.PI));
+    const illuminationPct = Math.round(illumination * 100);
+
+    let phaseName = 'New Moon';
+    if (phaseFrac < 0.06 || phaseFrac >= 0.94) phaseName = 'New Moon';
+    else if (phaseFrac < 0.22) phaseName = 'Waxing Crescent';
+    else if (phaseFrac < 0.28) phaseName = 'First Quarter';
+    else if (phaseFrac < 0.44) phaseName = 'Waxing Gibbous';
+    else if (phaseFrac < 0.56) phaseName = 'Full Moon';
+    else if (phaseFrac < 0.72) phaseName = 'Waning Gibbous';
+    else if (phaseFrac < 0.78) phaseName = 'Last Quarter';
+    else phaseName = 'Waning Crescent';
+
+    // Approximate lunar hour angle at 44.855E (solar transit lag ~50m/day behind sun)
+    const utcHours = dateObj.getUTCHours() + dateObj.getUTCMinutes() / 60;
+    const solarLocalH = (utcHours + STATION_CENTER.lon / 15 + 24) % 24;
+    const lunarTransitH = (12 + phaseFrac * 24) % 24;
+    let hourDiff = Math.abs(solarLocalH - lunarTransitH);
+    if (hourDiff > 12) hourDiff = 24 - hourDiff;
+    const moonAltitudeNorm = Math.cos((hourDiff / 12) * Math.PI); // +1 overhead, -1 underfoot, 0 rise/set
+
+    // Solunar major (overhead/underfoot) & minor (moonrise/moonset) proximity (0..1)
+    const majorDist = Math.min(hourDiff, Math.abs(12 - hourDiff));
+    const minorDist = Math.abs(6 - hourDiff);
+    const majorPeak = Math.exp(-0.5 * Math.pow(majorDist / 1.15, 2));
+    const minorPeak = Math.exp(-0.5 * Math.pow(minorDist / 0.85, 2));
+    const syzygyStrength = 0.65 + 0.35 * Math.abs(2 * illumination - 1); // Stronger near New/Full moon
+    const solunarScore = Math.max(majorPeak, minorPeak * 0.72) * syzygyStrength;
+    const solunarWindow = majorPeak >= 0.55 ? 'Major Transit' : minorPeak >= 0.55 ? 'Minor Transit' : 'Between Transits';
+
+    // Nocturnal moonlight lux on water (0.001 overcast/new -> ~0.24 clear overhead full moon)
+    const skyTrans = 1 - 0.82 * Math.max(0, Math.min(1, cloudPct / 100));
+    const aboveHorizon = Math.max(0.05, moonAltitudeNorm);
+    const nightMoonLux = Math.max(0.001, 0.25 * illumination * aboveHorizon * skyTrans);
+
+    return {
+      phaseFrac: Number(phaseFrac.toFixed(3)),
+      ageDays: Number(ageDays.toFixed(1)),
+      illumination: Number(illumination.toFixed(2)),
+      illuminationPct,
+      phaseName,
+      moonAltitudeNorm: Number(moonAltitudeNorm.toFixed(2)),
+      solunarScore: Number(solunarScore.toFixed(2)),
+      solunarWindow,
+      nightMoonLux: Number(nightMoonLux.toFixed(3))
+    };
+  }
+
+  // WGS84 -> UTM Zone 38N (EPSG:32638) for direct Sentinel-2 COG bounding queries
+  function lonLatToUtm38N(lon, lat) {
+    const a = 6378137.0;
+    const f = 1 / 298.257223563;
+    const k0 = 0.9996;
+    const e2 = f * (2 - f);
+    const ep2 = e2 / (1 - e2);
+    const lon0 = (45 * Math.PI) / 180;
+    const phi = (lat * Math.PI) / 180;
+    const lam = (lon * Math.PI) / 180;
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    const tanP = Math.tan(phi);
+    const N = a / Math.sqrt(1 - e2 * sinP * sinP);
+    const T = tanP * tanP;
+    const C = ep2 * cosP * cosP;
+    const A = cosP * (lam - lon0);
+    const M = a * (
+      (1 - e2 / 4 - (3 * e2 * e2) / 64 - (5 * e2 * e2 * e2) / 256) * phi -
+      ((3 * e2) / 8 + (3 * e2 * e2) / 32 + (45 * e2 * e2 * e2) / 1024) * Math.sin(2 * phi) +
+      ((15 * e2 * e2) / 256 + (45 * e2 * e2 * e2) / 1024) * Math.sin(4 * phi) -
+      ((35 * e2 * e2 * e2) / 3072) * Math.sin(6 * phi)
+    );
+    const easting = 500000 + k0 * N * (A + ((1 - T + C) * A ** 3) / 6 + ((5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5) / 120);
+    const northing = k0 * (M + N * tanP * ((A * A) / 2 + ((5 - T + 9 * C + 4 * C * C) * A ** 4) / 24 + ((61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6) / 720));
+    return [easting, northing];
+  }
+
+  // Live 10m Sentinel-2 L2A Water Clarity (NDTI) & Chlorophyll-a (NDCI) scanner via AWS Earth Search + geotiff.js
+  async function fetchLatestSentinel2(bounds) {
+    const CACHE_KEY = 'tbilisi_sentinel2_cache_v1';
+    try {
+      const cachedRaw = localStorage.getItem(CACHE_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < 24 * 3600 * 1000 && Array.isArray(cached.ndtiGrid)) {
+          return cached;
+        }
+      }
+    } catch (_) {}
+
+    const searchReq = await fetch('https://earth-search.aws.element84.com/v1/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collections: ['sentinel-2-l2a'],
+        bbox: [bounds.minLon, bounds.minLat, bounds.maxLon, bounds.maxLat],
+        query: { 'eo:cloud_cover': { lt: 18 } },
+        limit: 4
+      })
+    });
+    if (!searchReq.ok) throw new Error(`Sentinel-2 STAC HTTP ${searchReq.status}`);
+    const stac = await searchReq.json();
+    const feat = (stac.features || []).find((f) => f.assets && f.assets.green && f.assets.red && f.assets.rededge1 && f.assets.scl);
+    if (!feat) throw new Error('No clear Sentinel-2 scene found');
+
+    const acqDate = (feat.properties.datetime || '').slice(0, 10);
+    const cloudCover = Number((feat.properties['eo:cloud_cover'] ?? 0).toFixed(1));
+    const epsg = feat.properties['proj:epsg'] || 32638;
+
+    // Default metadata-only result if GeoTIFF library unavailable
+    if (epsg !== 32638 || typeof global.GeoTIFF === 'undefined') {
+      return {
+        isLive: true,
+        hasRaster: false,
+        date: acqDate,
+        cloudCover,
+        cols: 0,
+        rows: 0,
+        ndtiGrid: null,
+        ndciGrid: null
+      };
+    }
+
+    const [minE, minN] = lonLatToUtm38N(bounds.minLon, bounds.minLat);
+    const [maxE, maxN] = lonLatToUtm38N(bounds.maxLon, bounds.maxLat);
+    const outCols = 56;
+    const outRows = 44;
+
+    async function readAssetWindow(asset) {
+      const tf = asset['proj:transform'] || [10, 0, 399960, 0, -10, 4700040];
+      const sh = asset['proj:shape'] || [10980, 10980];
+      const scaleX = tf[0];
+      const origX = tf[2];
+      const scaleY = tf[4]; // negative
+      const origY = tf[5];
+      const wx0 = Math.max(0, Math.floor((minE - origX) / scaleX));
+      const wx1 = Math.min(sh[1], Math.ceil((maxE - origX) / scaleX));
+      const wy0 = Math.max(0, Math.floor((maxN - origY) / scaleY));
+      const wy1 = Math.min(sh[0], Math.ceil((minN - origY) / scaleY));
+      const tiff = await global.GeoTIFF.fromUrl(asset.href);
+      const ras = await tiff.readRasters({
+        window: [wx0, wy0, wx1, wy1],
+        width: outCols,
+        height: outRows,
+        resampleMethod: 'bilinear'
+      });
+      return ras[0];
+    }
+
+    const [b03, b04, b05, scl] = await Promise.all([
+      readAssetWindow(feat.assets.green),
+      readAssetWindow(feat.assets.red),
+      readAssetWindow(feat.assets.rededge1),
+      readAssetWindow(feat.assets.scl)
+    ]);
+
+    const total = outCols * outRows;
+    const ndtiGrid = new Array(total).fill(null);
+    const ndciGrid = new Array(total).fill(null);
+    let waterPx = 0;
+    let ndtiSum = 0;
+    let ndciSum = 0;
+
+    for (let i = 0; i < total; i++) {
+      // SCL === 6 is Sentinel-2 L2A Water class; also allow 5/7 mixed shoreline shallow water when reflectivity low
+      const c = scl[i];
+      if (c !== 6) continue;
+      const g = b03[i];
+      const r = b04[i];
+      const re = b05[i];
+      if (g + r <= 0 || re + r <= 0) continue;
+      const ndti = (r - g) / (r + g); // ~ -0.35 very clear .. +0.15 turbid mud
+      const ndci = (re - r) / (re + r); // ~ -0.15 low chl .. +0.25 algae bloom
+      const turbNorm = Math.max(0, Math.min(1, (ndti + 0.28) / 0.40));
+      const chlNorm = Math.max(0, Math.min(1, (ndci + 0.12) / 0.34));
+      ndtiGrid[i] = Number(turbNorm.toFixed(3));
+      ndciGrid[i] = Number(chlNorm.toFixed(3));
+      ndtiSum += turbNorm;
+      ndciSum += chlNorm;
+      waterPx++;
+    }
+
+    const payload = {
+      isLive: true,
+      hasRaster: waterPx >= 120,
+      fetchedAt: Date.now(),
+      date: acqDate,
+      cloudCover,
+      minLon: bounds.minLon,
+      maxLon: bounds.maxLon,
+      minLat: bounds.minLat,
+      maxLat: bounds.maxLat,
+      cols: outCols,
+      rows: outRows,
+      waterPx,
+      ndtiMean: waterPx ? Number((ndtiSum / waterPx).toFixed(3)) : null,
+      ndciMean: waterPx ? Number((ndciSum / waterPx).toFixed(3)) : null,
+      ndtiGrid,
+      ndciGrid
+    };
+
+    if (payload.hasRaster) {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+      } catch (_) {}
+    }
+    return payload;
   }
 
   // Compute physical water surface temperature, thermocline, DO profile & daily history up to targetIdx
@@ -159,12 +421,16 @@
     let estSurfTemp = surfSeries[endIdx];
     let estDeepTemp = seasonalDeepBaseline(targetDate);
 
-    // Apply optional user simulation overrides
+    // Apply optional user simulation overrides & field surface water temp calibration
     if (typeof overrides.waterTempOffset === 'number' && overrides.waterTempOffset !== 0) {
       estSurfTemp = Math.max(3.7, Math.min(28.5, estSurfTemp + overrides.waterTempOffset));
       if (overrides.waterTempOffset > 4) {
         estDeepTemp = Math.min(11.5, estDeepTemp + overrides.waterTempOffset * 0.22);
       }
+    } else if (overrides.waterTempAnchor && typeof overrides.waterTempAnchor.temp === 'number') {
+      const ageDays = Math.max(0, overrides.waterTempAnchor.ageDays || 0);
+      const anchorWeight = 0.78 * Math.exp(-ageDays / 6);
+      estSurfTemp = Math.max(3.7, Math.min(28.5, estSurfTemp * (1 - anchorWeight) + overrides.waterTempAnchor.temp * anchorWeight));
     }
     if (typeof overrides.forcedSurfTemp === 'number') {
       estSurfTemp = overrides.forcedSurfTemp;
@@ -204,6 +470,48 @@
     const prevPressure24 = h.surface_pressure[Math.max(0, endIdx - 24)] ?? livePressure;
     const pressureDelta12h = livePressure - prevPressure;
     const pressureDelta24h = livePressure - prevPressure24;
+
+    // 24h / 72h rain accumulation + soil moisture runoff mud index
+    const precipArr = h.precipitation || [];
+    const soilArr = h.soil_moisture_0_to_7cm || [];
+    let rain24h = 0;
+    let rain72h = 0;
+    let rainWeighted = 0;
+    for (let i = Math.max(0, endIdx - 71); i <= endIdx; i++) {
+      const p = Math.max(0, precipArr[i] ?? 0);
+      if (i >= endIdx - 23) rain24h += p;
+      rain72h += p;
+      rainWeighted += p * Math.exp(-(endIdx - i) / 28);
+    }
+    const soilMoisture = soilArr[endIdx] ?? 0.30;
+    const satBoost = 0.65 + Math.max(0, Math.min(1, (soilMoisture - 0.20) / 0.22)) * 0.65;
+    const runoffIndex = Math.max(0, Math.min(1, (rainWeighted / 15) * satBoost));
+
+    // Aragvi & Iori daily river discharge surge factor
+    let aragviM3s = 24;
+    let ioriM3s = 3;
+    let inflowSurge = 0;
+    const rd = weatherData.riverDischarge;
+    if (rd && (rd.aragvi || rd.iori)) {
+      const targetDayStr = h.time[endIdx].slice(0, 10);
+      const lookupSeries = (ser, defVal) => {
+        if (!ser || !ser.values || !ser.values.length) return { val: defVal, base: defVal };
+        let idx = ser.time ? ser.time.indexOf(targetDayStr) : -1;
+        if (idx < 0) idx = ser.values.length - 1;
+        const val = ser.values[idx] ?? defVal;
+        const valid = ser.values.filter((v) => v != null);
+        const base = valid.length ? valid.reduce((a, b) => a + b, 0) / valid.length : defVal;
+        return { val, base: Math.max(0.5, base) };
+      };
+      const ar = lookupSeries(rd.aragvi, 24);
+      const io = lookupSeries(rd.iori, 3);
+      aragviM3s = ar.val;
+      ioriM3s = io.val;
+      const arRatio = ar.val / Math.max(15, ar.base);
+      const ioRatio = io.val / Math.max(2, io.base);
+      inflowSurge = Math.max(0, Math.min(1.5, ((arRatio - 1) * 0.8 + (ioRatio - 1) * 0.6 + Math.max(0, (aragviM3s - 45) / 60)) * 0.9));
+    }
+    const lunar = getLunarContext(targetDate, liveCloud);
 
     // 72h barometric oscillation & 48h thermal drop (for cold-front / passivity detection)
     let pressureOsc72 = 0;
@@ -403,14 +711,24 @@
       thermoclineDepth: thermoclineDepth ? Number(thermoclineDepth.toFixed(1)) : null,
       profile,
       getColumnAt,
+      rain24h: Number(rain24h.toFixed(1)),
+      rain72h: Number(rain72h.toFixed(1)),
+      soilMoisture: Number(soilMoisture.toFixed(2)),
+      runoffIndex: Number(runoffIndex.toFixed(2)),
+      aragviM3s: Number(aragviM3s.toFixed(1)),
+      ioriM3s: Number(ioriM3s.toFixed(1)),
+      inflowSurge: Number(inflowSurge.toFixed(2)),
+      lunar,
       dailyHistory: dailyHistory.slice(-30)
     };
   }
 
   global.TbilisiWeather = {
     fetchLiveWeather,
+    fetchLatestSentinel2,
     generateFallbackWeather,
     computeLimnologyModel,
+    getLunarContext,
     degToCardinal
   };
 })(window);

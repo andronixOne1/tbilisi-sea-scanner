@@ -26,6 +26,9 @@
     clickedSpot: null,
     fieldLogs: [],
     nextWindow: null,
+    fiveDayWindows: [],
+    fiveDayCacheKey: '',
+    fiveDayOpen: false,
     animPhase: 0,
     layers: {
       clouds: true,
@@ -97,6 +100,17 @@
       ov,
       state.fieldLogs
     );
+    const cacheKey = `${state.weatherData.fetchedAt}|${state.speciesId}|${state.overrides.windSpeed}|${state.overrides.windDir}|${state.overrides.forcedSurfTemp}|${state.overrides.seasonHint}|${state.overrides.lightOverride}|${state.fieldLogs.length}`;
+    if (state.fiveDayCacheKey !== cacheKey) {
+      state.fiveDayCacheKey = cacheKey;
+      state.fiveDayWindows = window.TbilisiEcology.findFiveDayWindows(
+        state.weatherData,
+        baseIdx,
+        state.speciesId,
+        { ...ov, lightOverride: state.overrides.lightOverride },
+        state.fieldLogs
+      );
+    }
     if (state.clickedCoords) {
       state.clickedSpot = window.TbilisiEcology.analyzeClickedSpot(
         bath,
@@ -246,9 +260,10 @@
       nwBtnEl.style.display = 'inline-block';
     } else {
       nwTimeEl.textContent = 'Forecast horizon reached';
-      nwReasonEl.textContent = 'Reset timeline to Live to scan upcoming 60h windows.';
+      nwReasonEl.textContent = 'Reset timeline to Live to scan upcoming windows.';
       nwBtnEl.style.display = 'none';
     }
+    renderFiveDayCalendar();
     document.getElementById('logCountBadge').textContent = String(state.fieldLogs.length);
 
     // Time-of-Day Big Slider Dock sync
@@ -804,6 +819,74 @@
     applyUnifiedSonarPoints([], true);
   });
 
+  function jumpToForecastHour(futureIdx, timeMinutes) {
+    const baseIdx = state.weatherData.currentIndex ?? (state.weatherData.hourly.time.length - 48);
+    const clampedIdx = Math.max(24, Math.min(state.weatherData.hourly.time.length - 1, futureIdx));
+    const baseHour = new Date(state.weatherData.hourly.time[baseIdx]).getHours();
+    const nextTodShift = Math.floor(timeMinutes / 60) - baseHour;
+    const newTimeOffset = clampedIdx - baseIdx - nextTodShift;
+
+    state.todMinutes = timeMinutes;
+    state.timeOffsetHours = newTimeOffset;
+    const todSlider = document.getElementById('todSlider');
+    if (todSlider) todSlider.value = Math.min(1425, Math.round(timeMinutes / 15) * 15);
+    const scrubEl = document.getElementById('timeScrub');
+    if (scrubEl) {
+      scrubEl.value = Math.max(Number(scrubEl.min), Math.min(Number(scrubEl.max), newTimeOffset));
+    }
+    recomputeModel();
+  }
+
+  function renderFiveDayCalendar() {
+    const drawer = document.getElementById('fiveDayDrawer');
+    const listEl = document.getElementById('fiveDayList');
+    const toggleBtn = document.getElementById('btnToggle5Day');
+    if (!drawer || !listEl || !toggleBtn) return;
+
+    drawer.style.display = state.fiveDayOpen ? 'block' : 'none';
+    toggleBtn.textContent = state.fiveDayOpen ? 'Hide 5-Day ▴' : '5-Day ▾';
+    if (!state.fiveDayOpen) return;
+
+    if (!state.fiveDayWindows || state.fiveDayWindows.length === 0) {
+      listEl.innerHTML = '<div style="font-size:10.5px;color:#94a3b8">Syncing extended 5-day forecast...</div>';
+      return;
+    }
+
+    const baseIdx = state.weatherData.currentIndex ?? (state.weatherData.hourly.time.length - 48);
+    listEl.innerHTML = state.fiveDayWindows.map((day) => {
+      const opacity = Math.max(0.68, 1.0 - (day.dayOffset - 1) * 0.075).toFixed(2);
+      const confClass = day.confidencePct < 55 ? 'conf-pill low' : 'conf-pill';
+      const chips = day.windows.map((w) => {
+        const chipClass = w.score < 54 ? 'five-day-chip cautious' : 'five-day-chip';
+        const label = day.hasGoodWindow ? `${w.span} · ${w.score}%` : `Best ${w.span} (${w.score}%)`;
+        return `<button type="button" class="${chipClass}" data-offset="${w.offsetHours}" data-mins="${w.timeMinutes}" title="Preview ${day.dayTitle} ${w.span}">${label}</button>`;
+      }).join('');
+      return `
+        <div class="five-day-row" style="opacity:${opacity}">
+          <div class="five-day-top">
+            <span class="five-day-name">${day.dayTitle}</span>
+            <span class="${confClass}">${day.confidencePct}% Conf (${day.confidenceLabel})</span>
+          </div>
+          <div class="five-day-chips">${chips}</div>
+          <div class="five-day-summary">${day.summary}</div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.five-day-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const offsetH = Number(chip.dataset.offset);
+        const mins = Number(chip.dataset.mins);
+        jumpToForecastHour(baseIdx + offsetH, mins);
+      });
+    });
+  }
+
+  document.getElementById('btnToggle5Day').addEventListener('click', () => {
+    state.fiveDayOpen = !state.fiveDayOpen;
+    renderFiveDayCalendar();
+  });
+
   // Next Good Window Preview Button
   document.getElementById('btnPreviewNextWindow').addEventListener('click', () => {
     if (!state.nextWindow) return;
@@ -814,22 +897,8 @@
       curTodShift = Math.floor(state.todMinutes / 60) - baseHour;
     }
     const curTargetIdx = Math.max(24, Math.min(state.weatherData.hourly.time.length - 1, baseIdx + state.timeOffsetHours + curTodShift));
-    const futureIdx = Math.min(state.weatherData.hourly.time.length - 1, curTargetIdx + state.nextWindow.offsetHours);
-
-    const nextMins = state.nextWindow.timeMinutes;
-    const baseHour = new Date(state.weatherData.hourly.time[baseIdx]).getHours();
-    const nextTodShift = Math.floor(nextMins / 60) - baseHour;
-    const newTimeOffset = futureIdx - baseIdx - nextTodShift;
-
-    state.todMinutes = nextMins;
-    state.timeOffsetHours = newTimeOffset;
-    const todSlider = document.getElementById('todSlider');
-    if (todSlider) todSlider.value = Math.min(1425, Math.round(nextMins / 15) * 15);
-    const scrubEl = document.getElementById('timeScrub');
-    if (scrubEl) {
-      scrubEl.value = Math.max(Number(scrubEl.min), Math.min(Number(scrubEl.max), newTimeOffset));
-    }
-    recomputeModel();
+    const futureIdx = curTargetIdx + state.nextWindow.offsetHours;
+    jumpToForecastHour(futureIdx, state.nextWindow.timeMinutes);
   });
 
   // Real Field Experience Modal & Calibration Persistence

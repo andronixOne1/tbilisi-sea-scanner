@@ -226,10 +226,17 @@
           <div class="next-window-box" id="nextWindowBox">
             <div class="next-window-head">
               <span class="next-window-title">Next Good Fishing Window</span>
-              <button class="btn-ghost" id="btnPreviewNextWindow" type="button" style="padding:2px 8px;font-size:10px">Preview</button>
+              <div style="display:flex;gap:5px">
+                <button class="btn-ghost" id="btnToggle5Day" type="button" style="padding:2px 8px;font-size:10px">5-Day ▾</button>
+                <button class="btn-ghost" id="btnPreviewNextWindow" type="button" style="padding:2px 8px;font-size:10px">Preview</button>
+              </div>
             </div>
             <div class="next-window-time" id="nextWindowTime">Scanning next 60h...</div>
             <div class="next-window-reason" id="nextWindowReason">--</div>
+            <div class="five-day-drawer" id="fiveDayDrawer" style="display:none">
+              <div class="five-day-note">5-Day Outlook · Confidence decreases further from today as weather fronts &amp; wind timing shift.</div>
+              <div class="five-day-list" id="fiveDayList"></div>
+            </div>
           </div>
         </section>
 
@@ -245,7 +252,7 @@
               <span>History / Forecast Timeline</span>
               <span id="scrubLabel">Live Now</span>
             </div>
-            <input type="range" id="timeScrub" min="-72" max="48" value="0" step="1" />
+            <input type="range" id="timeScrub" min="-72" max="120" value="0" step="1" />
           </div>
         </section>
 

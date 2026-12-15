@@ -35,7 +35,7 @@
     const cloud = [];
     const pressure = [];
 
-    const totalHours = 30 * 24 + 48;
+    const totalHours = 30 * 24 + 144;
     const startMs = now.getTime() - 30 * 24 * 3600 * 1000;
 
     for (let i = 0; i < totalHours; i++) {
@@ -76,7 +76,7 @@
   }
 
   async function fetchLiveWeather() {
-    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${STATION_CENTER.lat}&longitude=${STATION_CENTER.lon}&past_days=30&forecast_days=3&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure&timezone=Asia%2FTbilisi`;
+    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${STATION_CENTER.lat}&longitude=${STATION_CENTER.lon}&past_days=30&forecast_days=6&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure&timezone=Asia%2FTbilisi`;
 
     const res = await fetch(mainUrl);
     if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);

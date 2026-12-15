@@ -1194,12 +1194,121 @@
     };
   }
 
+  function findFiveDayWindows(weatherData, baseIdx, speciesId, overrides = {}, fieldLogs = []) {
+    if (!weatherData || !weatherData.hourly || !weatherData.hourly.time) return [];
+    const h = weatherData.hourly;
+    const refIdx = Math.max(24, Math.min(h.time.length - 1, baseIdx ?? weatherData.currentIndex ?? 0));
+    const maxIdx = Math.min(h.time.length - 1, refIdx + 135);
+    if (refIdx >= maxIdx) return [];
+
+    const nowDateStr = h.time[refIdx].slice(0, 10);
+    const byDay = new Map();
+
+    for (let idx = refIdx + 1; idx <= maxIdx; idx++) {
+      const dayStr = h.time[idx].slice(0, 10);
+      if (dayStr <= nowDateStr) continue;
+      if (!byDay.has(dayStr)) {
+        if (byDay.size >= 5) break;
+        byDay.set(dayStr, []);
+      }
+      const ov = { ...overrides };
+      delete ov.timeMinutes;
+      const fLimno = window.TbilisiWeather.computeLimnologyModel(weatherData, idx, ov);
+      const fLight = getLightContext(fLimno, overrides.lightOverride);
+      const fAct = computeActivityAndSpawning(fLimno, speciesId, fLight, fieldLogs);
+      byDay.get(dayStr).push({
+        idx,
+        offsetHours: idx - refIdx,
+        date: fLimno.targetDate,
+        limno: fLimno,
+        light: fLight,
+        act: fAct
+      });
+    }
+
+    const fmtH = (d) => `${String(d.getHours()).padStart(2, '0')}:00`;
+    const confBaseByDay = [90, 78, 64, 49, 35];
+    const results = [];
+    let dayNum = 0;
+
+    for (const [dayStr, samples] of byDay.entries()) {
+      if (samples.length === 0) continue;
+      const dIdx = dayNum;
+      dayNum++;
+
+      // Find top 1-2 distinct local peak windows separated by >= 5 hours
+      const sorted = samples.slice().sort((a, b) => b.act.activityScore - a.act.activityScore);
+      const peaks = [];
+      for (const s of sorted) {
+        if (peaks.every((p) => Math.abs(p.offsetHours - s.offsetHours) >= 5)) {
+          if (peaks.length === 0 || s.act.activityScore >= 52) {
+            peaks.push(s);
+          }
+          if (peaks.length >= 2) break;
+        }
+      }
+      peaks.sort((a, b) => a.offsetHours - b.offsetHours);
+
+      const primary = sorted[0];
+      const avgVol = samples.reduce((acc, s) => acc + (s.limno.weatherVolatilityScore ?? 30), 0) / samples.length;
+      const rawConf = (confBaseByDay[dIdx] ?? 32) - Math.round((avgVol / 100) * 10);
+      const confidencePct = Math.max(22, Math.min(94, rawConf));
+      const confidenceLabel = confidencePct >= 75 ? 'High' : confidencePct >= 58 ? 'Moderate' : confidencePct >= 42 ? 'Low-Mod' : 'Rough Trend';
+
+      const windows = peaks.map((pk) => {
+        const pIdx = samples.indexOf(pk);
+        let sPos = pIdx;
+        let ePos = pIdx;
+        while (sPos > 0 && (pIdx - sPos) < 1 && samples[sPos - 1].act.activityScore >= pk.act.activityScore - 5) sPos--;
+        while (ePos < samples.length - 1 && (ePos - pIdx) < 2 && samples[ePos + 1].act.activityScore >= pk.act.activityScore - 5) ePos++;
+        const sD = samples[sPos].date;
+        const eD = new Date(samples[ePos].date.getTime() + 3600 * 1000);
+        return {
+          span: `${fmtH(sD)}–${fmtH(eD)}`,
+          score: pk.act.activityScore,
+          offsetHours: pk.offsetHours,
+          timeMinutes: pk.date.getHours() * 60,
+          lightLabel: pk.light.label
+        };
+      });
+
+      const dObj = samples[0].date;
+      const dayTitle = dIdx === 0
+        ? `Tomorrow (${dObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })})`
+        : dObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+      const reasons = [];
+      if (primary.limno.frontalState === 'pre_frontal') reasons.push('falling pressure');
+      else if (primary.limno.frontalState === 'post_frontal') reasons.push('post-front high pressure');
+      else if (primary.limno.weatherVolatilityScore < 38) reasons.push('stable weather');
+      else reasons.push('shifting weather');
+      if (primary.light.isTwilight) reasons.push('twilight window');
+      else if (primary.light.phase === 'overcast') reasons.push('overcast');
+      if (primary.limno.liveWindSpeed >= 8 && primary.limno.liveWindSpeed <= 24) reasons.push(`${Math.round(primary.limno.liveWindSpeed)} km/h ${primary.limno.liveWindCardinal}`);
+
+      results.push({
+        dayStr,
+        dayOffset: dIdx + 1,
+        dayTitle,
+        peakScore: primary.act.activityScore,
+        hasGoodWindow: primary.act.activityScore >= 52,
+        confidencePct,
+        confidenceLabel,
+        windows,
+        summary: reasons.join(' · ')
+      });
+    }
+
+    return results;
+  }
+
   global.TbilisiEcology = {
     SPECIES_META,
     evaluateSpeciesCloudField,
     analyzeClickedSpot,
     computeActivityAndSpawning,
     findNextGoodWindow,
+    findFiveDayWindows,
     getLightContext
   };
 })(window);

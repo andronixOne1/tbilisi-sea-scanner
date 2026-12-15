@@ -9,6 +9,7 @@
     speciesId: 'large_pike',
     weatherData: window.TbilisiWeather.generateFallbackWeather(new Date()),
     timeOffsetHours: 0,
+    todMinutes: null, // null = current live local time; 0..1425 when sliding Time of Day
     overrides: {
       windSpeed: null,
       windDir: null,
@@ -47,14 +48,33 @@
     return `linear-gradient(90deg, ${cssStops.join(', ')})`;
   }
 
+  function getCurrentLocalMinutes() {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  }
+
+  function formatMinutesHHMM(mins) {
+    const m = ((Math.round(mins) % 1440) + 1440) % 1440;
+    const hh = String(Math.floor(m / 60)).padStart(2, '0');
+    const mm = String(m % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
   function recomputeModel() {
     const baseIdx = state.weatherData.currentIndex ?? (state.weatherData.hourly.time.length - 48);
-    const targetIdx = Math.max(24, Math.min(state.weatherData.hourly.time.length - 1, baseIdx + state.timeOffsetHours));
+    let todHourShift = 0;
+    if (state.todMinutes !== null) {
+      const baseHour = new Date(state.weatherData.hourly.time[baseIdx]).getHours();
+      const targetHour = Math.floor(state.todMinutes / 60);
+      todHourShift = targetHour - baseHour;
+    }
+    const targetIdx = Math.max(24, Math.min(state.weatherData.hourly.time.length - 1, baseIdx + state.timeOffsetHours + todHourShift));
 
     const ov = {};
     if (state.overrides.windSpeed !== null) ov.windSpeed = state.overrides.windSpeed;
     if (state.overrides.windDir !== null) ov.windDir = state.overrides.windDir;
     if (state.overrides.forcedSurfTemp !== null) ov.forcedSurfTemp = state.overrides.forcedSurfTemp;
+    ov.timeMinutes = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
 
     state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov);
     state.cloudResult = window.TbilisiEcology.evaluateSpeciesCloudField(
@@ -181,6 +201,18 @@
 
     document.getElementById('targetDepthBadge').textContent = res.targetDepthLabel;
     document.getElementById('speciesDriverBox').innerHTML = `<strong>${res.meta.name} (${res.meta.sizeTag}):</strong> ${res.keyDriverNote}`;
+
+    // Time-of-Day Big Slider Dock sync
+    const activeMins = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
+    const todSlider = document.getElementById('todSlider');
+    if (todSlider && state.todMinutes === null) {
+      todSlider.value = Math.min(1425, Math.round(activeMins / 15) * 15);
+    }
+    document.getElementById('todClock').textContent = formatMinutesHHMM(activeMins);
+    const todPhaseBadge = document.getElementById('todPhaseBadge');
+    todPhaseBadge.textContent = res.light.label;
+    todPhaseBadge.className = res.light.isTwilight ? 'badge warn' : 'badge';
+    document.getElementById('btnTodNow').classList.toggle('active', state.todMinutes === null);
 
     // Multi-point station strip around Tbilisi Sea
     const strip = document.getElementById('stationStrip');
@@ -315,6 +347,15 @@
     updateUI();
   });
 
+  const btnToggleLayers = document.getElementById('btnToggleLayers');
+  const hudLayersBox = document.getElementById('hudLayersBox');
+  if (btnToggleLayers && hudLayersBox) {
+    btnToggleLayers.addEventListener('click', () => {
+      const collapsed = hudLayersBox.classList.toggle('collapsed-mobile');
+      btnToggleLayers.textContent = collapsed ? 'Layers ▾' : 'Layers ▴';
+    });
+  }
+
   // Pan & Wheel Zoom + Sonar Cursor Probe
   let isDragging = false;
   let dragStart = null;
@@ -417,6 +458,62 @@
     renderer.view.cy += wyBefore - wyAfter;
   }, { passive: false });
 
+  // Mobile Touch Pan & Tap-for-Spot Support
+  let touchStart = null;
+  let touchMoved = false;
+  let touchViewStart = null;
+
+  canvas.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchStart = { x: t.clientX, y: t.clientY };
+      touchMoved = false;
+      touchViewStart = { cx: renderer.view.cx, cy: renderer.view.cy };
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 1 && touchStart) {
+      const t = e.touches[0];
+      const dx = t.clientX - touchStart.x;
+      const dy = t.clientY - touchStart.y;
+      if (Math.hypot(dx, dy) > 6) {
+        touchMoved = true;
+        e.preventDefault();
+        renderer.view.cx = touchViewStart.cx - dx / renderer.view.zoom;
+        renderer.view.cy = touchViewStart.cy + dy / renderer.view.zoom;
+      }
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    if (touchStart && !touchMoved && e.changedTouches.length === 1) {
+      const t = e.changedTouches[0];
+      const rect = canvas.getBoundingClientRect();
+      const sx = t.clientX - rect.left;
+      const sy = t.clientY - rect.top;
+      const [mx, my] = renderer.screenToWorld(sx, sy);
+      const spot = window.TbilisiEcology.analyzeClickedSpot(bath, state.limno, state.cloudResult, mx, my);
+      if (spot) {
+        state.clickedCoords = { mx, my };
+        state.clickedSpot = spot;
+        renderClickedSpotCard();
+      }
+    }
+    touchStart = null;
+  }, { passive: true });
+
+  // Big Time-of-Day Slider (desktop & mobile)
+  document.getElementById('todSlider').addEventListener('input', (e) => {
+    state.todMinutes = Number(e.target.value);
+    recomputeModel();
+  });
+
+  document.getElementById('btnTodNow').addEventListener('click', () => {
+    state.todMinutes = null;
+    recomputeModel();
+  });
+
   // Time Scrub & Simulator Controls
   document.getElementById('timeScrub').addEventListener('input', (e) => {
     state.timeOffsetHours = Number(e.target.value);
@@ -451,6 +548,7 @@
 
   function resetToLive() {
     state.timeOffsetHours = 0;
+    state.todMinutes = null;
     state.overrides = { windSpeed: null, windDir: null, forcedSurfTemp: null, lightOverride: 'auto' };
     document.getElementById('timeScrub').value = 0;
     document.getElementById('simWind').value = Math.round(state.limno?.liveWindSpeed ?? 8);

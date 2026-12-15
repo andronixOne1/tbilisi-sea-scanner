@@ -74,28 +74,67 @@
   }
 
   function getLightContext(limno, lightOverride) {
+    const hr = limno.targetDate.getHours() + limno.targetDate.getMinutes() / 60;
+    const cloud = limno.liveCloud / 100;
+    const afternoonWarmth = (hr >= 11.5 && hr <= 16.0) ? Math.sin(((hr - 11.5) / 4.5) * Math.PI) : 0;
+
     if (lightOverride && lightOverride !== 'auto') {
       return {
         phase: lightOverride,
+        hr,
+        isTwilight: lightOverride === 'lowlight',
+        isNight: false,
+        afternoonWarmth: lightOverride === 'bright' ? 0.8 : 0.2,
         lowLightScore: lightOverride === 'lowlight' ? 1.0 : lightOverride === 'overcast' ? 0.72 : 0.15,
         label: lightOverride === 'lowlight' ? 'Dawn / Dusk / Night' : lightOverride === 'overcast' ? 'Overcast Day' : 'Bright Sun'
       };
     }
-    const hr = limno.targetDate.getHours() + limno.targetDate.getMinutes() / 60;
-    const cloud = limno.liveCloud / 100;
-    const isTwilight = (hr >= 5.5 && hr <= 8.8) || (hr >= 16.2 && hr <= 19.3);
-    const isNight = hr < 5.5 || hr > 19.3;
-    if (isTwilight || isNight) {
+
+    const isDawn = hr >= 5.5 && hr <= 8.75;
+    const isDusk = hr >= 16.25 && hr <= 19.25;
+    const isNight = hr < 5.5 || hr > 19.25;
+    if (isDawn || isDusk) {
       return {
         phase: 'lowlight',
-        lowLightScore: isNight ? 0.95 : 1.0,
-        label: isNight ? 'Night Low-Light' : 'Dawn / Dusk Window'
+        hr,
+        isTwilight: true,
+        isNight: false,
+        afternoonWarmth: 0,
+        lowLightScore: 1.0,
+        label: isDawn ? 'Dawn Feeding Window' : 'Dusk Feeding Window'
+      };
+    }
+    if (isNight) {
+      return {
+        phase: 'night',
+        hr,
+        isTwilight: false,
+        isNight: true,
+        afternoonWarmth: 0,
+        lowLightScore: 0.92,
+        label: 'Night Low-Light'
       };
     }
     if (cloud >= 0.6) {
-      return { phase: 'overcast', lowLightScore: 0.72, label: `Overcast (${limno.liveCloud}%)` };
+      return {
+        phase: 'overcast',
+        hr,
+        isTwilight: false,
+        isNight: false,
+        afternoonWarmth: afternoonWarmth * 0.45,
+        lowLightScore: 0.72,
+        label: `Overcast (${limno.liveCloud}%)`
+      };
     }
-    return { phase: 'bright', lowLightScore: 0.2 + cloud * 0.35, label: `Daylight (${limno.liveCloud}% cloud)` };
+    return {
+      phase: 'bright',
+      hr,
+      isTwilight: false,
+      isNight: false,
+      afternoonWarmth,
+      lowLightScore: 0.18 + cloud * 0.35,
+      label: `Daylight (${limno.liveCloud}% cloud)`
+    };
   }
 
   // Water-masked separable Gaussian blur so concentration clouds stay smoothly inside shoreline
@@ -196,74 +235,77 @@
         if (limno.regime === 'summer_stratified') {
           // Pierce et al. (2013): Large pike suspend in 16-20°C band above 2.5-3 mg/L DO
           const zOpt = limno.thermoclineDepth || 10.5;
-          // Evaluate column at preferred suspension depth (capped by bottom depth)
           const evalZ = Math.min(d, zOpt);
           const colPref = limno.getColumnAt(evalZ, inf, nwc);
           const tempSuit = gauss(colPref.temp, 17.8, 2.3);
           const doSuit = colPref.do < 2.2 ? 0.05 : colPref.do < 3.2 ? 0.45 : 1.0;
-          // Need water at least ~7m deep to suspend at thermocline, best along 8-16m drop-offs & deep contours
+          // At dawn/dusk, big pike make brief shallow raids toward 5-9m weed-edge drops
+          const twilightShallow = light.isTwilight ? gauss(d, 7.0, 2.6) * (0.45 + 0.55 * we) * 0.55 : 0;
           const depthBand = d < 5.5 ? gauss(d, 8.5, 2.5) * 0.35 : (gauss(d, zOpt + 1.5, 4.8) * 0.72 + gauss(d, 14, 7.5) * 0.28);
           const structureBoost = 0.52 + 0.32 * sl + 0.22 * windw * windActive + 0.28 * inf + 0.14 * we;
-          score = tempSuit * doSuit * depthBand * structureBoost;
+          score = Math.max(tempSuit * doSuit * depthBand * structureBoost, twilightShallow * structureBoost);
         } else if (limno.regime === 'spring_turnover' || limno.regime === 'autumn_turnover') {
-          // Turnover: unshackled! 2-9m points, windward bays, inflows, 40-50m outside weed edge
-          const depthBand = gauss(d, 5.2, 3.3);
+          // Turnover: unshackled! Dawn/dusk tighter to 2-6m weed edge & inflows; midday slightly wider 4-9m
+          const targetZ = light.isTwilight ? 4.2 : light.isNight ? 7.2 : 5.6;
+          const depthBand = gauss(d, targetZ, 3.2);
           const windShift = windActive * 0.32 * windw;
-          const structure = 0.42 + 0.34 * we + 0.26 * sl + 0.25 * inf + windShift;
+          const structure = 0.42 + (light.isTwilight ? 0.44 : 0.30) * we + 0.26 * sl + 0.25 * inf + windShift;
           score = depthBand * structure;
         } else {
-          // Winter wind-mixed isothermal (4-8°C): 10-18m deep base of steep drop-offs + subtle sunny afternoon NW/N bays
-          const hr = limno.targetDate.getHours();
-          const afternoonSun = (hr >= 12 && hr <= 16 && limno.liveCloud < 65) ? (1 - bFac * 0.25) * gauss(d, 8.5, 3.2) * 0.25 : 0;
-          const depthBand = gauss(d, 13.5, 4.2);
-          const structure = 0.45 + 0.38 * sl + 0.22 * hb + 0.18 * inf + 0.18 * leew * harshWind + afternoonSun;
+          // Winter wind-mixed isothermal (4-8°C):
+          // Dawn/dusk lifts onto 7-12m edges/inflows; sunny afternoon warms N/NW shelves; night rests deeper 13-19m
+          const targetZ = light.isTwilight ? 9.5 : light.isNight ? 15.0 : 13.0 - light.afternoonWarmth * 1.8;
+          const afternoonSun = light.afternoonWarmth * (1 - bFac * 0.25) * gauss(d, 8.0, 3.2) * 0.35;
+          const depthBand = gauss(d, targetZ, 4.0);
+          const structure = 0.44 + 0.38 * sl + 0.22 * hb + (light.isTwilight ? 0.26 * we : 0.08 * we) + 0.20 * inf + 0.18 * leew * harshWind + afternoonSun;
           score = depthBand * structure;
         }
       } else if (speciesId === 'small_pike') {
         if (limno.regime === 'summer_stratified') {
-          // Prioritize 40-50m outside weed edge + rocky ledges at 5-12m, avoiding hot bare <15m shallows
-          const depthBand = gauss(d, 8.2, 3.4);
-          const coverScore = 0.25 + 0.62 * we + 0.25 * wd * 0.6 + 0.26 * sl + 0.22 * inf;
+          const targetZ = light.isTwilight ? 6.0 : light.isNight ? 9.5 : 8.4;
+          const depthBand = gauss(d, targetZ, 3.2);
+          const coverScore = 0.25 + (light.isTwilight ? 0.72 : 0.56) * we + 0.28 * wd * 0.65 + 0.26 * sl + 0.24 * inf;
           const colPref = limno.getColumnAt(Math.min(d, 9.5), inf, nwc);
           const tempGuard = colPref.temp > 23.5 ? 0.55 : 1.0;
           score = depthBand * coverScore * tempGuard;
         } else if (limno.regime === 'spring_turnover' || limno.regime === 'autumn_turnover') {
-          // 1.5-6.5m along weed edges, gravel points, inflows
-          const depthBand = gauss(d, 4.0, 2.5);
-          const coverScore = 0.35 + 0.55 * we + 0.28 * wd + 0.25 * inf + 0.22 * windw * windActive;
+          const targetZ = light.isTwilight ? 3.2 : light.isNight ? 5.8 : 4.4;
+          const depthBand = gauss(d, targetZ, 2.4);
+          const coverScore = 0.35 + 0.58 * we + 0.30 * wd + 0.25 * inf + 0.22 * windw * windActive;
           score = depthBand * coverScore;
         } else {
-          // Winter: 5-12m lower rocky ledges, outside weed drop, sheltered coves
-          const depthBand = gauss(d, 8.2, 3.2);
-          const coverScore = 0.38 + 0.40 * we + 0.32 * sl + 0.28 * leew * (0.4 + 0.6 * harshWind) + 0.15 * inf;
+          // Winter: dawn/dusk pushes closer to 5-9m weed wall/inflows; midday sun warms shallower shelves; night drops 8-13m
+          const targetZ = light.isTwilight ? 6.5 : light.isNight ? 10.2 : 8.2 - light.afternoonWarmth * 1.4;
+          const depthBand = gauss(d, targetZ, 3.0);
+          const coverScore = 0.36 + (light.isTwilight ? 0.52 : 0.36) * we + 0.32 * sl + 0.28 * leew * (0.4 + 0.6 * harshWind) + 0.18 * inf + light.afternoonWarmth * 0.22 * (1 - bFac * 0.3);
           score = depthBand * coverScore;
         }
       } else if (speciesId === 'perch') {
-        // Souchon & Tissot diurnal model
+        // Souchon & Tissot diurnal model across all seasons
         if (limno.regime === 'winter') {
-          // Winter schooling: 8-15m offshore humps & deep shelf ledges
-          const depthBand = gauss(d, 11.2, 3.6);
-          const struct = 0.32 + 0.48 * hb + 0.35 * sl + 0.22 * leew * harshWind;
-          score = depthBand * struct;
+          const twilightWall = gauss(d, 7.2, 2.5) * (0.32 + 0.58 * we + 0.25 * inf);
+          const deepHumps = gauss(d, 11.8, 3.4) * (0.32 + 0.54 * hb + 0.35 * sl + 0.20 * leew * harshWind);
+          const tWeight = light.isTwilight ? 0.72 : light.isNight ? 0.12 : 0.22;
+          score = tWeight * twilightWall + (1 - tWeight * 0.65) * deepHumps;
         } else {
-          // Dawn/dusk vs bright midday shift
-          const shallowWeedWall = gauss(d, 4.8, 2.2) * (0.35 + 0.65 * we + 0.25 * inf);
-          const middayHumps = gauss(d, 9.2, 2.6) * (0.32 + 0.55 * hb + 0.34 * sl);
-          const lowW = light.lowLightScore;
+          const shallowWeedWall = gauss(d, 4.8, 2.2) * (0.35 + 0.68 * we + 0.26 * inf);
+          const middayHumps = gauss(d, 9.4, 2.6) * (0.32 + 0.58 * hb + 0.34 * sl);
+          const activeWall = light.isTwilight ? 0.95 : light.isNight ? 0.25 : light.lowLightScore * 0.75;
           const windBonus = 1 + 0.24 * windw * windActive;
-          score = (lowW * shallowWeedWall + (1 - lowW * 0.72) * middayHumps) * windBonus;
+          score = (activeWall * shallowWeedWall + (1 - activeWall * 0.72) * middayHumps) * windBonus;
         }
       } else if (speciesId === 'zander') {
-        // European deep-reservoir Zander: hates thick weeds, loves clean hard bottom, steep bluffs, dam riprap, 55-80m corridor outside weed line
+        // European deep-reservoir Zander: hates thick weeds, strongly shifts shallow in dusk/night/dawn vs deep bluffs in midday
         const weedPenalty = 1.0 - wd * 0.88;
         const cleanOutsideCorridor = Math.exp(-0.5 * Math.pow((sd - 66) / 18, 2));
         const targetZ = limno.regime === 'winter'
-          ? 13.5
-          : (limno.regime === 'summer_stratified' ? (12.0 - light.lowLightScore * 4.5) : (9.5 - light.lowLightScore * 3.8));
-        const depthBand = gauss(d, targetZ, 3.8);
+          ? (13.8 - light.lowLightScore * 5.2)
+          : (limno.regime === 'summer_stratified' ? (12.8 - light.lowLightScore * 5.6) : (10.2 - light.lowLightScore * 4.8));
+        const depthBand = gauss(d, targetZ, 3.6);
         const doGuard = colBottom.do < 2.3 ? 0.12 : colBottom.do < 3.4 ? 0.55 : 1.0;
         const windTurbidityBoost = 1 + 0.35 * windw * (0.35 + 0.65 * windActive);
-        const struct = 0.22 + 0.45 * hb + 0.34 * sl + 0.36 * cleanOutsideCorridor + 0.18 * inf;
+        const lowLightCorridorBoost = 0.28 + light.lowLightScore * 0.35;
+        const struct = 0.22 + 0.45 * hb + 0.34 * sl + lowLightCorridorBoost * cleanOutsideCorridor + 0.20 * inf;
         score = depthBand * weedPenalty * doGuard * struct * windTurbidityBoost;
       }
 
@@ -274,30 +316,32 @@
     if (speciesId === 'large_pike') {
       if (limno.regime === 'summer_stratified') {
         const z = limno.thermoclineDepth || 10.5;
-        targetDepthLabel = `${Math.max(6, Math.round(z - 2))}–${Math.round(z + 3)} m (Thermocline)`;
+        targetDepthLabel = light.isTwilight
+          ? `${Math.max(5, Math.round(z - 4))}–${Math.round(z + 2)} m (Twilight / Thermo)`
+          : `${Math.max(6, Math.round(z - 2))}–${Math.round(z + 3)} m (Thermocline)`;
         keyDriverNote = `Oxythermal squeeze active: large pike suspend in 16–20°C band near ${z}m above <3 mg/L bottom DO.`;
       } else if (limno.regime.includes('turnover')) {
-        targetDepthLabel = '2.5–8.5 m (Points & Weed Edge)';
+        targetDepthLabel = light.isTwilight ? '2–7 m (Dawn/Dusk Edge)' : '3–9 m (Points & Weed Edge)';
         keyDriverNote = `Turnover (~${limno.estSurfTemp}°C) equalized DO; trophy pike roam shallow points, inflows & 40–50m outside weed wall.`;
       } else {
-        targetDepthLabel = '10–17 m (Drop-Off Bases)';
+        targetDepthLabel = light.isTwilight ? '7.5–13 m (Twilight Drop)' : '10–17 m (Drop-Off Bases)';
         keyDriverNote = `Winter wind-mixed (~${limno.estSurfTemp}°C): high DO everywhere; big pike hold tight to deep steep drop bases.`;
       }
     } else if (speciesId === 'small_pike') {
       if (limno.regime === 'summer_stratified') {
-        targetDepthLabel = '5.5–11.5 m (Outside Weed Edge)';
+        targetDepthLabel = light.isTwilight ? '4.5–9.5 m (Weed Edge)' : '5.5–11.5 m (Outside Weed Edge)';
         keyDriverNote = `No lily pads: 45–65cm pike hug the 40–50m outside weed wall & rocky shelves for shade + cool water.`;
       } else if (limno.regime.includes('turnover')) {
-        targetDepthLabel = '1.5–6.5 m (Weed Belt & Bays)';
+        targetDepthLabel = light.isTwilight ? '1.5–5 m (Weed Belt)' : '2–6.5 m (Weed Belt & Bays)';
         keyDriverNote = `Active along 15–50m perimeter weed edges, gravel bars & wind-pushed baitfish seams.`;
       } else {
-        targetDepthLabel = '5–12 m (Lower Ledges & Coves)';
+        targetDepthLabel = light.isTwilight ? '4.5–9.5 m (Twilight Ledges)' : '5.5–12.5 m (Lower Ledges)';
         keyDriverNote = `Winter stability (~${limno.estSurfTemp}°C): smaller pike drop to lower ledges outside the dormant weed line.`;
       }
     } else if (speciesId === 'perch') {
       if (limno.regime === 'winter') {
-        targetDepthLabel = '8–15 m (Offshore Humps & Ledges)';
-        keyDriverNote = `Cold water (~${limno.estSurfTemp}°C) packs perch tightly onto central offshore humps & Patara Lilo ridge.`;
+        targetDepthLabel = light.isTwilight ? '5.5–10 m (Twilight Ledges)' : '8.5–15 m (Offshore Humps)';
+        keyDriverNote = `Cold water (~${limno.estSurfTemp}°C) packs perch onto offshore humps, lifting slightly onto ledges at twilight.`;
       } else if (light.lowLightScore >= 0.65) {
         targetDepthLabel = '3–7 m (40–50m Weed Edge)';
         keyDriverNote = `${light.label}: perch push onto the 40–50m outside weed edge & inflows to ambush bleak.`;
@@ -306,7 +350,9 @@
         keyDriverNote = `${light.label}: perch pull off the weed wall onto 7–11m offshore humps & steep shelf breaks.`;
       }
     } else if (speciesId === 'zander') {
-      const zMid = limno.regime === 'winter' ? '10–17 m' : (light.lowLightScore >= 0.65 ? '4.5–10 m' : '9–15 m');
+      const zMid = limno.regime === 'winter'
+        ? (light.lowLightScore >= 0.65 ? '7–12 m' : '11–17 m')
+        : (light.lowLightScore >= 0.65 ? '4.5–10 m' : '9–15 m');
       targetDepthLabel = `${zMid} (Clean Hard Bottom)`;
       keyDriverNote = `Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.`;
     }
@@ -538,44 +584,51 @@
         if (limno.regime === 'summer_stratified') {
           const tPref = gauss(col.temp, 17.8, 2.2);
           const thermAlign = localThermocline ? gauss(zVal, localThermocline, 2.8) : 0.6;
-          zScore = doScore * (tPref * 0.65 + thermAlign * 0.35);
+          const twilightRaise = light.isTwilight ? gauss(zVal, Math.min(bottomDepth, 7.0), 2.5) * 0.45 : 0;
+          zScore = doScore * Math.max(tPref * 0.65 + thermAlign * 0.35, twilightRaise);
         } else if (limno.regime.includes('turnover')) {
-          const zPref = gauss(zVal, Math.min(bottomDepth, 5.5), 3.0);
+          const targetZ = light.isTwilight ? 4.2 : light.isNight ? 7.2 : 5.6;
+          const zPref = gauss(zVal, Math.min(bottomDepth, targetZ), 3.0);
           zScore = doScore * (zPref * 0.65 + (0.35 * nearBottom + 0.25 * nearWeedEdge));
         } else {
-          // Winter: avoid top wind-chilled surface layer when air is cold; favor deeper stable bottom drop
           const coldAvoid = coldWindChill < -0.35 && zVal < windCurrentMixDepth * 0.6 ? 0.62 : 1.0;
-          const deepPref = gauss(zVal, Math.min(bottomDepth, 13.5), 3.8);
-          zScore = doScore * coldAvoid * (deepPref * 0.55 + nearBottom * 0.45);
+          const targetZ = light.isTwilight ? 9.5 : light.isNight ? 15.0 : 13.0 - light.afternoonWarmth * 1.8;
+          const deepPref = gauss(zVal, Math.min(bottomDepth, targetZ), 3.6);
+          zScore = doScore * coldAvoid * (deepPref * 0.58 + nearBottom * 0.42);
         }
       } else if (speciesId === 'small_pike') {
         if (limno.regime === 'summer_stratified') {
           const tPref = gauss(col.temp, 19.0, 2.8);
-          const depthPref = gauss(zVal, Math.min(bottomDepth, 8.0), 3.0);
-          zScore = doScore * (tPref * 0.45 + depthPref * 0.3 + Math.max(nearBottom, nearWeedEdge) * 0.25);
+          const targetZ = light.isTwilight ? 6.0 : light.isNight ? 9.5 : 8.4;
+          const depthPref = gauss(zVal, Math.min(bottomDepth, targetZ), 2.8);
+          zScore = doScore * (tPref * 0.45 + depthPref * 0.32 + Math.max(nearBottom, nearWeedEdge) * 0.23);
         } else if (limno.regime.includes('turnover')) {
-          const depthPref = gauss(zVal, Math.min(bottomDepth, 4.2), 2.2);
+          const targetZ = light.isTwilight ? 3.2 : light.isNight ? 5.8 : 4.4;
+          const depthPref = gauss(zVal, Math.min(bottomDepth, targetZ), 2.2);
           zScore = doScore * (depthPref * 0.65 + nearBottom * 0.35);
         } else {
-          const depthPref = gauss(zVal, Math.min(bottomDepth, 8.2), 3.0);
-          zScore = doScore * (depthPref * 0.5 + nearBottom * 0.5);
+          const targetZ = light.isTwilight ? 6.5 : light.isNight ? 10.2 : 8.2 - light.afternoonWarmth * 1.4;
+          const depthPref = gauss(zVal, Math.min(bottomDepth, targetZ), 2.8);
+          zScore = doScore * (depthPref * 0.55 + nearBottom * 0.45);
         }
       } else if (speciesId === 'perch') {
         if (limno.regime === 'winter') {
-          const depthPref = gauss(zVal, Math.min(bottomDepth, 11.2), 3.2);
-          zScore = doScore * (depthPref * 0.45 + nearBottom * 0.55);
+          const targetZ = light.isTwilight ? 7.2 : light.isNight ? 12.2 : 11.2;
+          const depthPref = gauss(zVal, Math.min(bottomDepth, targetZ), 2.9);
+          zScore = doScore * (depthPref * 0.52 + nearBottom * 0.48);
         } else {
-          const targetZ = light.lowLightScore >= 0.65 ? Math.min(bottomDepth, 5.0) : Math.min(bottomDepth, 9.2);
+          const targetZ = light.isTwilight ? Math.min(bottomDepth, 4.8) : light.isNight ? Math.min(bottomDepth, 10.5) : Math.min(bottomDepth, 9.4 - light.lowLightScore * 2.5);
           const depthPref = gauss(zVal, targetZ, 2.5);
           zScore = doScore * (depthPref * 0.55 + nearBottom * 0.45);
         }
       } else if (speciesId === 'zander') {
         const targetZ = limno.regime === 'winter'
-          ? Math.min(bottomDepth, 13.5)
-          : (light.lowLightScore >= 0.65 ? Math.min(bottomDepth, 7.0) : Math.min(bottomDepth, 11.5));
+          ? Math.min(bottomDepth, 13.8 - light.lowLightScore * 5.2)
+          : (limno.regime === 'summer_stratified'
+            ? Math.min(bottomDepth, 12.8 - light.lowLightScore * 5.6)
+            : Math.min(bottomDepth, 10.2 - light.lowLightScore * 4.8));
         const depthPref = gauss(zVal, targetZ, 3.2);
-        // Zander strongly hug bottom contours
-        zScore = doScore * (depthPref * 0.42 + nearBottom * 0.58);
+        zScore = doScore * (depthPref * 0.46 + nearBottom * 0.54);
       }
 
       const slice = { z: zVal, temp: col.temp, do: col.do, score: zScore };

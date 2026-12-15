@@ -153,6 +153,9 @@
     }
 
     const targetDate = new Date(h.time[endIdx]);
+    if (typeof overrides.timeMinutes === 'number') {
+      targetDate.setHours(Math.floor(overrides.timeMinutes / 60), overrides.timeMinutes % 60, 0, 0);
+    }
     let estSurfTemp = surfSeries[endIdx];
     let estDeepTemp = seasonalDeepBaseline(targetDate);
 

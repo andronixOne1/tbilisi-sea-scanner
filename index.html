@@ -42,7 +42,8 @@
     </header>
 
     <div class="workspace">
-      <main class="map-stage" id="mapStage">
+      <div class="map-column">
+        <main class="map-stage" id="mapStage">
         <canvas id="chartCanvas"></canvas>
 
         <!-- Cloud & Bathymetry Legend -->
@@ -76,18 +77,23 @@
         </div>
 
         <!-- Layer Toggles & Zoom -->
-        <div class="hud-box hud-layers">
-          <div class="hud-title">Chart Layers</div>
-          <label class="layer-toggle"><input type="checkbox" id="chkClouds" checked /> Concentration Clouds</label>
-          <label class="layer-toggle"><input type="checkbox" id="chkWeeds" checked /> 15–50m Weed Belt</label>
-          <label class="layer-toggle"><input type="checkbox" id="chkContours" checked /> Depth Contours</label>
-          <label class="layer-toggle"><input type="checkbox" id="chkBathy" checked /> C-MAP Depth Shading</label>
-          <label class="layer-toggle"><input type="checkbox" id="chkWind" checked /> Wind Drift Arrows</label>
-          <label class="layer-toggle"><input type="checkbox" id="chkLabels" checked /> Zone & Peak Labels</label>
-          <div class="zoom-bar">
-            <button id="btnZoomIn" title="Zoom In">+</button>
-            <button id="btnZoomOut" title="Zoom Out">−</button>
-            <button id="btnZoomFit" title="Fit Tbilisi Sea">Fit</button>
+        <div class="hud-box hud-layers collapsed-mobile" id="hudLayersBox">
+          <div class="hud-layers-head">
+            <div class="hud-title" style="margin-bottom:0">Chart Layers</div>
+            <button class="btn-layers-toggle" id="btnToggleLayers" type="button">Layers ▾</button>
+          </div>
+          <div class="hud-layers-body">
+            <label class="layer-toggle"><input type="checkbox" id="chkClouds" checked /> Concentration Clouds</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkWeeds" checked /> 15–50m Weed Belt</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkContours" checked /> Depth Contours</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkBathy" checked /> C-MAP Depth Shading</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkWind" checked /> Wind Drift Arrows</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkLabels" checked /> Zone &amp; Peak Labels</label>
+            <div class="zoom-bar">
+              <button id="btnZoomIn" title="Zoom In">+</button>
+              <button id="btnZoomOut" title="Zoom Out">−</button>
+              <button id="btnZoomFit" title="Fit Tbilisi Sea">Fit</button>
+            </div>
           </div>
         </div>
 
@@ -103,7 +109,41 @@
           </div>
           <div class="sonar-zone" id="snStructure">Click any water spot for fish depth &amp; current advice</div>
         </div>
-      </main>
+        </main>
+
+        <!-- Big Mobile-Friendly Time-of-Day Live Slider -->
+        <section class="time-dock" id="timeDock" aria-label="Time of Day Selector">
+          <div class="time-dock-top">
+            <div class="time-dock-title-group">
+              <span class="time-dock-label">Time of Day</span>
+              <span class="time-dock-clock" id="todClock">--:--</span>
+              <span class="badge" id="todPhaseBadge">Live</span>
+            </div>
+            <div class="time-dock-actions">
+              <button class="btn-now active" id="btnTodNow" type="button">Now (Live)</button>
+            </div>
+          </div>
+          <div class="time-slider-wrap">
+            <input
+              type="range"
+              id="todSlider"
+              class="big-tod-slider"
+              min="0"
+              max="1425"
+              step="15"
+              value="720"
+              aria-label="Time of day slider"
+            />
+            <div class="time-ticks">
+              <span>00:00</span>
+              <span>06:00 Dawn</span>
+              <span>12:00 Noon</span>
+              <span>18:00 Dusk</span>
+              <span>23:45</span>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <aside class="sidebar">
         <!-- Clicked Spot Depth, Thermocline & Cold Wind-Current Suggestion -->

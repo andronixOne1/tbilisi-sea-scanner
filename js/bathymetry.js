@@ -212,6 +212,46 @@
       }
     }
 
+    // Fuse calibrated C-MAP Genesis depth anchors into the unified bathymetric surface
+    if (Array.isArray(data.cmapAnchors) && data.cmapAnchors.length > 0) {
+      const anchorsM = data.cmapAnchors.map(([lon, lat, d]) => {
+        const [ax, ay] = toMeters(lon, lat);
+        return { x: ax, y: ay, d };
+      });
+      const rMax = 520;
+      const rSqMax = rMax * rMax;
+
+      for (let r = 0; r < rows; r++) {
+        const py = y1 - (r + 0.5) * cellH;
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          if (!inside[idx]) continue;
+          const px = x0 + (c + 0.5) * cellW;
+          const dSh = shoreDist[idx];
+          let wSum = 0;
+          let dSum = 0;
+          let maxW = 0;
+          for (let k = 0; k < anchorsM.length; k++) {
+            const dx = px - anchorsM[k].x;
+            const dy = py - anchorsM[k].y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq > rSqMax) continue;
+            const w = Math.exp(-0.5 * dSq / (215 * 215));
+            wSum += w;
+            dSum += w * anchorsM[k].d;
+            if (w > maxW) maxW = w;
+          }
+          if (wSum > 0.01) {
+            const cmapD = dSum / wSum;
+            // Taper influence right at the very edge (<30m) so shoreline stays realistic 0.6-2.5m
+            const shoreGuard = Math.min(1, dSh / 35);
+            const alpha = Math.min(0.92, maxW * 0.95) * shoreGuard;
+            depth[idx] = Math.max(0.5, Math.min(44.8, depth[idx] * (1 - alpha) + cmapD * alpha));
+          }
+        }
+      }
+    }
+
     const baseDepthSnapshot = new Float32Array(depth);
     let customSonarCount = 0;
 

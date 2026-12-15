@@ -1019,11 +1019,15 @@
       if (!bestSlice || slice.score > bestSlice.score) bestSlice = slice;
     }
 
-    // Build contiguous recommended depth band around bestSlice (>= 82% of peak)
+    // Build tight contiguous recommended depth band around bestSlice (>= 85% of peak, max +-3.5m)
     const peakScore = bestSlice ? bestSlice.score : 0.1;
-    const band = depthSlices.filter((s) => s.score >= peakScore * 0.82);
-    const recMinZ = band.length ? band[0].z : Math.max(0.5, bottomDepth - 2);
-    const recMaxZ = band.length ? band[band.length - 1].z : bottomDepth;
+    const bestIdx = bestSlice ? depthSlices.indexOf(bestSlice) : 0;
+    let bStart = bestIdx;
+    let bEnd = bestIdx;
+    while (bStart > 0 && (bestSlice.z - depthSlices[bStart - 1].z) <= 3.5 && depthSlices[bStart - 1].score >= peakScore * 0.85) bStart--;
+    while (bEnd < depthSlices.length - 1 && (depthSlices[bEnd + 1].z - bestSlice.z) <= 3.5 && depthSlices[bEnd + 1].score >= peakScore * 0.85) bEnd++;
+    const recMinZ = depthSlices.length ? depthSlices[bStart].z : Math.max(0.5, bottomDepth - 2);
+    const recMaxZ = depthSlices.length ? depthSlices[bEnd].z : bottomDepth;
 
     let positioning = 'Mid-Water / Drop-Off Transition';
     if (recMaxZ >= bottomDepth - 1.5) {

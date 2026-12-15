@@ -40,77 +40,77 @@
       {
         id: 'nw_trench',
         name: 'Great Basin Deep Trench',
-        shortName: 'NW Deep Trench (40-45m)',
+        shortName: 'NW Deep Basin (30-34m)',
         type: 'trench',
-        lon: 44.8285,
-        lat: 41.7582,
-        radiusM: 850,
-        depthBonus: 17.5,
-        desc: 'Deepest flooded depression (~41-45m) of the old Avlabari/Kukia basin; summer thermocline highway.'
+        lon: 44.8265,
+        lat: 41.7575,
+        radiusM: 820,
+        depthBonus: 8.5,
+        desc: 'Broad NW deep basin floor (~30–34m mapped on C-MAP Genesis); summer thermocline highway.'
       },
       {
         id: 'south_bluffs',
         name: 'Southern Rocky Bluffs',
-        shortName: 'South Steep Bluffs',
+        shortName: 'South Steep Bluffs (20-28m)',
         type: 'bluff',
-        lon: 44.8345,
-        lat: 41.7458,
+        lon: 44.8355,
+        lat: 41.7450,
         radiusM: 650,
-        desc: 'Steep rocky drop-offs plunging straight past the 15-50m weed belt into 18-30m water; prime Zander & Pike wall.'
+        desc: 'Steep rocky drop-offs plunging straight past the 15-50m weed belt into 20–28m water; prime Zander & Pike wall.'
       },
       {
         id: 'north_shelf',
-        name: 'Temka / North Gravel Shelf',
-        shortName: 'North Gentle Shelf',
+        name: 'Temka Broad NE Shelf',
+        shortName: 'Temka Shelf (6-14m)',
         type: 'shelf',
-        lon: 44.8385,
-        lat: 41.7604,
-        radiusM: 600,
-        desc: 'Gradually sloping northern shoreline with gravel bars and flooded contours; warms fastest in spring sun.'
+        lon: 44.8435,
+        lat: 41.7575,
+        radiusM: 650,
+        depthBonus: -7.5,
+        desc: 'Wide gentle NE shelf mapped at 6–14m off Temka; warms fastest in spring sun and draws shallow Perch & Pike.'
       },
       {
         id: 'ilguni_basin',
         name: 'Ilguni Central Flooded Basin',
-        shortName: 'Central Deep Basin (28-34m)',
+        shortName: 'Central Deep Basin (26-30m)',
         type: 'trench',
-        lon: 44.8445,
-        lat: 41.7510,
-        radiusM: 680,
-        depthBonus: 8.5,
-        desc: 'Former Ilguni salt-lake depression; clear 28–34m basin flanked by rocky bluffs and central offshore humps.'
+        lon: 44.8425,
+        lat: 41.7495,
+        radiusM: 650,
+        depthBonus: 4.0,
+        desc: 'Central basin mapped at 26–30m between the South Bluffs and NE shelf.'
       },
       {
         id: 'central_humps',
-        name: 'Central Offshore Humps',
-        shortName: 'Offshore Humps (7-11m)',
+        name: 'NE Point & Shelf Drop',
+        shortName: 'NE Shelf Ridge (10-16m)',
         type: 'hump',
-        lon: 44.8495,
-        lat: 41.7462,
+        lon: 44.8575,
+        lat: 41.7468,
         radiusM: 420,
-        depthBonus: -11.5,
-        desc: 'Submerged hilltops rising from 22m to 7-11m; textbook midday Perch & Zander structure.'
+        depthBonus: -5.5,
+        desc: 'Submerged point/ledge jutting off the NE shore (10–16m contours on C-MAP); midday Perch & Zander breakline.'
       },
       {
         id: 'east_hump',
-        name: 'Patara Lilo Ridge',
-        shortName: 'Submerged Ridge (8-12m)',
-        type: 'hump',
-        lon: 44.8635,
-        lat: 41.7398,
-        radiusM: 380,
-        depthBonus: -9.5,
-        desc: 'Hard-bottom submerged ridge along the central axis; high-percentage ambush ledge during turnover and winter.'
+        name: 'Yacht Club / Marina Drop',
+        shortName: 'Marina Bluff (16-22m)',
+        type: 'bluff',
+        lon: 44.8515,
+        lat: 41.7395,
+        radiusM: 420,
+        desc: 'Steep southern shore & cove transition off the Marina/Zoopark Embankment dropping to 16–22m.'
       },
       {
         id: 'narrows',
         name: 'Varketili / Lilo Connecting Canal',
-        shortName: 'Canal Narrows',
+        shortName: 'Canal Narrows (3-8m)',
         type: 'narrows',
-        lon: 44.8805,
-        lat: 41.7266,
-        radiusM: 310,
-        depthBonus: -2.0,
-        desc: 'Narrow canal/strait linking the clear Great Basin to the smaller SE basin; key optical fog-to-clear ambush seam.'
+        lon: 44.8798,
+        lat: 41.7276,
+        radiusM: 320,
+        depthBonus: -3.5,
+        desc: 'Tapered 3–8m strait linking the 14–15m SE Great Basin channel to the smaller SE basin; optical fog-to-clear seam.'
       },
       {
         id: 'sandy_fog_zone',
@@ -143,6 +143,41 @@
         radiusM: 360,
         desc: 'Hard concrete and rock embankment at the southeastern outlet; clean weed-free stone favored by Zander.'
       }
+    ],
+    // Calibrated C-MAP Genesis contour anchors [lon, lat, depthM] digitized from user's C-MAP Social Map views
+    // (Boat-speed dropout streaks in NW center and west edge excluded)
+    cmapAnchors: [
+      // NW Headwall & Ghrmaghele corner (Img 1, 8)
+      [44.8155, 41.7684, 6.0], [44.8170, 41.7676, 12.0], [44.8195, 41.7685, 10.0],
+      [44.8215, 41.7680, 14.0], [44.8255, 41.7675, 13.0], [44.8285, 41.7660, 10.0],
+      [44.8275, 41.7640, 20.0], [44.8220, 41.7645, 22.0],
+      // NW West wall & Deep basin (Img 1, 7, 8)
+      [44.8138, 41.7650, 12.0], [44.8155, 41.7640, 18.0], [44.8150, 41.7610, 19.0],
+      [44.8145, 41.7580, 22.0], [44.8180, 41.7575, 25.0], [44.8215, 41.7595, 29.0],
+      [44.8240, 41.7585, 32.0], [44.8265, 41.7565, 33.0], [44.8295, 41.7560, 32.0],
+      [44.8320, 41.7585, 30.0], [44.8350, 41.7565, 29.0],
+      // Broad NE Temka Shelf (Img 1, 7)
+      [44.8330, 41.7630, 12.0], [44.8365, 41.7620, 15.0], [44.8390, 41.7615, 6.0],
+      [44.8415, 41.7585, 6.0], [44.8445, 41.7565, 6.0], [44.8465, 41.7545, 6.0],
+      [44.8485, 41.7535, 10.0], [44.8440, 41.7545, 10.0], [44.8410, 41.7555, 15.0],
+      [44.8385, 41.7565, 19.0], [44.8350, 41.7590, 24.0],
+      // Central Basin & NE Cove / Ridge (Img 1, 2, 6)
+      [44.8215, 41.7535, 22.0], [44.8265, 41.7530, 31.0], [44.8330, 41.7520, 30.0],
+      [44.8395, 41.7525, 24.0], [44.8435, 41.7520, 18.0], [44.8485, 41.7510, 14.0],
+      [44.8535, 41.7505, 10.0], [44.8555, 41.7505, 6.0], [44.8525, 41.7485, 17.0],
+      [44.8565, 41.7475, 20.0], [44.8595, 41.7465, 16.0], [44.8535, 41.7465, 24.0],
+      [44.8445, 41.7480, 27.0], [44.8365, 41.7485, 29.0],
+      // Southern Steep Bluffs & Marina Bay (Img 2, 5)
+      [44.8265, 41.7495, 20.0], [44.8315, 41.7465, 24.0], [44.8365, 41.7445, 20.0],
+      [44.8415, 41.7440, 27.0], [44.8435, 41.7418, 16.0], [44.8475, 41.7405, 20.0],
+      [44.8525, 41.7385, 20.0], [44.8565, 41.7405, 25.0], [44.8615, 41.7425, 25.0],
+      [44.8645, 41.7445, 12.0], [44.8675, 41.7405, 18.0],
+      // SE Approaches & Canal Narrows (Img 2, 3, 4, 5)
+      [44.8575, 41.7370, 17.0], [44.8635, 41.7365, 20.0], [44.8675, 41.7365, 18.0],
+      [44.8715, 41.7375, 10.0], [44.8740, 41.7365, 4.0], [44.8635, 41.7345, 10.0],
+      [44.8685, 41.7340, 15.0], [44.8725, 41.7340, 12.0], [44.8775, 41.7345, 4.0],
+      [44.8705, 41.7315, 10.0], [44.8745, 41.7315, 10.0], [44.8785, 41.7315, 5.0],
+      [44.8755, 41.7290, 6.0], [44.8780, 41.7290, 6.0], [44.8802, 41.7275, 3.0]
     ],
     // Multi-point weather sampling coordinates around & over Tbilisi Sea
     weatherStations: [

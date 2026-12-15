@@ -159,7 +159,10 @@
           <div class="spot-loc">${sp.spotLabel} (${sp.lat.toFixed(4)}°N, ${sp.lon.toFixed(4)}°E)</div>
           <div style="font-size:10.5px;color:#94a3b8">${sp.positioning}</div>
         </div>
-        <div class="spot-depth-hero">${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)} m</div>
+        <div class="spot-hero-stack">
+          <div class="spot-depth-hero">${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)} m</div>
+          <div class="spot-shore-sub">${sp.shoreDistM} m to closest shore</div>
+        </div>
       </div>
 
       <div class="spot-subgrid">
@@ -446,46 +449,7 @@
     canvas.style.cursor = 'grabbing';
   });
 
-  window.addEventListener('mouseup', (e) => {
-    if (isDragging && dragStart && e.target === canvas) {
-      const moveDist = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
-      if (moveDist < 5) {
-        const rect = canvas.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-        const [mx, my] = renderer.screenToWorld(sx, sy);
-        const spot = window.TbilisiEcology.analyzeClickedSpot(bath, state.limno, state.cloudResult, mx, my);
-        if (spot) {
-          state.clickedCoords = { mx, my };
-          state.clickedSpot = spot;
-          renderClickedSpotCard();
-        }
-      }
-    }
-    isDragging = false;
-    canvas.style.cursor = 'crosshair';
-  });
-
-  document.getElementById('btnClearSpot').addEventListener('click', () => {
-    state.clickedCoords = null;
-    state.clickedSpot = null;
-    renderClickedSpotCard();
-  });
-
-  canvas.addEventListener('mousemove', (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-
-    if (isDragging && dragStart) {
-      const dx = e.clientX - dragStart.x;
-      const dy = e.clientY - dragStart.y;
-      renderer.view.cx = viewStart.cx - dx / renderer.view.zoom;
-      renderer.view.cy = viewStart.cy + dy / renderer.view.zoom;
-      return;
-    }
-
-    const [mx, my] = renderer.screenToWorld(sx, sy);
+  function updateProbeReadout(mx, my) {
     const sample = bath.sampleAtMeters(mx, my);
     if (!sample) {
       state.hoverSample = null;
@@ -522,6 +486,50 @@
     else if (sample.slope > 0.45) structure = 'Steep Contour Drop-Off';
     else if (sample.hardBottom > 0.6) structure = 'Hard Gravel / Rock Structure';
     document.getElementById('snStructure').textContent = structure;
+  }
+
+  window.addEventListener('mouseup', (e) => {
+    if (isDragging && dragStart && e.target === canvas) {
+      const moveDist = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
+      if (moveDist < 5) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const [mx, my] = renderer.screenToWorld(sx, sy);
+        const spot = window.TbilisiEcology.analyzeClickedSpot(bath, state.limno, state.cloudResult, mx, my);
+        if (spot) {
+          state.clickedCoords = { mx, my };
+          state.clickedSpot = spot;
+          updateProbeReadout(mx, my);
+          renderClickedSpotCard();
+        }
+      }
+    }
+    isDragging = false;
+    canvas.style.cursor = 'crosshair';
+  });
+
+  document.getElementById('btnClearSpot').addEventListener('click', () => {
+    state.clickedCoords = null;
+    state.clickedSpot = null;
+    renderClickedSpotCard();
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (isDragging && dragStart) {
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      renderer.view.cx = viewStart.cx - dx / renderer.view.zoom;
+      renderer.view.cy = viewStart.cy + dy / renderer.view.zoom;
+      return;
+    }
+
+    const [mx, my] = renderer.screenToWorld(sx, sy);
+    updateProbeReadout(mx, my);
   });
 
   canvas.addEventListener('mouseleave', () => {
@@ -648,6 +656,7 @@
       if (spot) {
         state.clickedCoords = { mx, my };
         state.clickedSpot = spot;
+        updateProbeReadout(mx, my);
         renderClickedSpotCard();
       }
     }

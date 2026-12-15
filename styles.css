@@ -696,9 +696,17 @@ select.sim-select {
 .spot-headline {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 6px;
+}
+
+.spot-hero-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  text-align: right;
 }
 
 .spot-depth-hero {
@@ -706,6 +714,15 @@ select.sim-select {
   font-size: 17px;
   font-weight: 800;
   color: var(--accent-amber);
+  line-height: 1.1;
+}
+
+.spot-shore-sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-cyan, #38bdf8);
+  margin-top: 3px;
 }
 
 .spot-loc {

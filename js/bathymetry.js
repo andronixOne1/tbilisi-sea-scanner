@@ -385,6 +385,77 @@
       };
     }
 
+    const tg = data.terrainGrid || null;
+
+    function terrainElevationAt(mx, my) {
+      if (!tg || !tg.elevations || !tg.cols || !tg.rows) return 539;
+      const [lon, lat] = toLonLat(mx, my);
+      const fc = Math.max(0, Math.min(tg.cols - 1, ((lon - tg.minLon) / (tg.maxLon - tg.minLon)) * (tg.cols - 1)));
+      const fr = Math.max(0, Math.min(tg.rows - 1, ((tg.maxLat - lat) / (tg.maxLat - tg.minLat)) * (tg.rows - 1)));
+      const c0 = Math.floor(fc);
+      const r0 = Math.floor(fr);
+      const c1 = Math.min(tg.cols - 1, c0 + 1);
+      const r1 = Math.min(tg.rows - 1, r0 + 1);
+      const tx = fc - c0;
+      const ty = fr - r0;
+      const e00 = tg.elevations[r0 * tg.cols + c0];
+      const e10 = tg.elevations[r0 * tg.cols + c1];
+      const e01 = tg.elevations[r1 * tg.cols + c0];
+      const e11 = tg.elevations[r1 * tg.cols + c1];
+      const top = e00 + (e10 - e00) * tx;
+      const bot = e01 + (e11 - e01) * tx;
+      return top + (bot - top) * ty;
+    }
+
+    function upwindRidgeShelter(mx, my, ux, uy) {
+      if (!tg || !tg.elevations) return { shelter: 0, peakDh: 0, maxSlope: 0 };
+      const lakeElev = tg.lakeSurfaceM || 539;
+      // Upwind cone: straight upwind plus ±20 deg flanking rays
+      const c20 = 0.9397;
+      const s20 = 0.3420;
+      const rays = [
+        { rx: ux, ry: uy, w: 0.60, alive: true },
+        { rx: ux * c20 - uy * s20, ry: ux * s20 + uy * c20, w: 0.20, alive: true },
+        { rx: ux * c20 + uy * s20, ry: -ux * s20 + uy * c20, w: 0.20, alive: true }
+      ];
+      const steps = [140, 280, 480, 750, 1100, 1550, 2100];
+      let maxEffSlope = 0;
+      let peakDh = 0;
+
+      for (const d of steps) {
+        let weightedSlope = 0;
+        let wSum = 0;
+        let stepPeakDh = 0;
+        for (const ray of rays) {
+          if (!ray.alive) continue;
+          const sx = mx + ray.rx * d;
+          const sy = my + ray.ry * d;
+          // If ray crosses open lake water, wind re-accelerates over water fetch -> cut terrain shelter along that ray
+          if (d >= 150 && sampleAtMeters(sx, sy)) {
+            ray.alive = false;
+            continue;
+          }
+          const dh = Math.max(0, terrainElevationAt(sx, sy) - lakeElev);
+          const nearWeight = Math.exp(-d / 2400);
+          weightedSlope += (dh / d) * nearWeight * ray.w;
+          wSum += ray.w;
+          if (dh > stepPeakDh) stepPeakDh = dh;
+        }
+        if (wSum > 0) {
+          const avgSlope = weightedSlope / 1.0; // Unblocked ray fraction scales naturally if lake cuts off flanking rays
+          if (avgSlope > maxEffSlope) maxEffSlope = avgSlope;
+          if (stepPeakDh > peakDh) peakDh = stepPeakDh;
+        }
+      }
+
+      const shelter = Math.max(0, Math.min(1, (maxEffSlope - 0.018) / 0.145));
+      return {
+        shelter: Number(shelter.toFixed(3)),
+        peakDh: Math.round(peakDh),
+        maxSlope: Number(maxEffSlope.toFixed(3))
+      };
+    }
+
     return {
       cols, rows, x0, y0, x1, y1, cellW, cellH,
       polyM, landmarkM,
@@ -393,6 +464,7 @@
       baseTurbidity, sandyFloor,
       getCustomSonarCount: () => customSonarCount,
       blendSonarPoints,
+      terrainElevationAt, upwindRidgeShelter,
       toMeters, toLonLat, cellToMeters, metersToGrid, sampleAtMeters, computeWindFields
     };
   }

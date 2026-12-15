@@ -696,22 +696,31 @@
         ctx.lineTo(cx, cy + 19);
         ctx.stroke();
 
-        // Depth recommendation callout pill right above reticle
+        // Depth + closest-shore distance callout pill right above reticle
         const tag = `DEPTH ${clickedSpot.recMinZ.toFixed(1)}–${clickedSpot.recMaxZ.toFixed(1)}m`;
+        const shoreTag = `${clickedSpot.shoreDistM}m to closest shore`;
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(tag).width;
-        const px = cx - tw / 2 - 7;
-        const py = cy - 39;
+        const tw1 = ctx.measureText(tag).width;
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        const tw2 = ctx.measureText(shoreTag).width;
+        const tw = Math.max(tw1, tw2);
+        const pillH = 30;
+        const px = cx - tw / 2 - 8;
+        const py = cy - 51;
         ctx.fillStyle = 'rgba(7, 11, 20, 0.90)';
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.roundRect(px, py, tw + 14, 18, 6);
+        ctx.roundRect(px, py, tw + 16, pillH, 6);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#fde047';
         ctx.textAlign = 'center';
+        ctx.font = '700 10.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#fde047';
         ctx.fillText(tag, cx, py + 12.5);
+        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.fillText(shoreTag, cx, py + 24.5);
       }
 
       // 10. Dynamic Scale Bar (bottom-left)

@@ -766,6 +766,9 @@
     const windSpeed = limno.liveWindSpeed || 0;
     const wx = windFields.wx;
     const wy = windFields.wy;
+    // Upwind unit vector (direction from shoreline toward where wind arrives FROM)
+    const ux = -wx;
+    const uy = -wy;
 
     const rawSegs = [];
     for (let i = 0; i < n; i++) {
@@ -789,6 +792,9 @@
 
       // Dot product > 0 means wind pushes FROM behind angler's back INTO the lake (sheltered!)
       const backWindDot = wx * nx + wy * ny;
+      // Topographic mountain/hill ridge shelter upwind (0 = flat open plain, 1 = steep mountain lee)
+      const topo = bath.upwindRidgeShelter ? bath.upwindRidgeShelter(mx, my, ux, uy) : { shelter: 0, peakDh: 0 };
+      const ridgeShelter = topo.shelter || 0;
 
       // Evaluate castable water (35-85m straight out from shore)
       const s40 = bath.sampleAtMeters(mx + nx * 40, my + ny * 40);
@@ -806,12 +812,16 @@
 
       let rawScore;
       if (windSpeed < 6) {
-        // Light/calm wind: wind-from-back + fishable water are best; calm sides are okay
-        rawScore = 0.24 + backWindDot * 0.40 + (shoreQuality - 0.30) * 0.35;
+        // Light/calm wind: gentle wind-from-back + hill shelter + fishable water
+        rawScore = 0.22 + backWindDot * 0.34 + ridgeShelter * 0.14 + (shoreQuality - 0.30) * 0.35;
       } else {
-        // Moderate to strong wind: wind at back (leeward) dominates shore comfort & safety
-        const windWeight = Math.min(1.0, 0.58 + (windSpeed / 30) * 0.32);
-        rawScore = backWindDot * windWeight + (shoreQuality - 0.30) * 0.32;
+        // Moderate to strong wind: wind at back + mountain/ridge wind-block determine shore safety
+        const windFactor = clamp01((windSpeed - 6) / 24);
+        const windWeight = Math.min(0.92, 0.50 + windFactor * 0.34);
+        const ridgeBonus = ridgeShelter * (0.24 + windFactor * 0.24);
+        // Flat open plains/dams lose stability in stronger gusts unless wind is squarely at back
+        const flatExposurePenalty = (1 - ridgeShelter) * windFactor * Math.max(0, 0.45 - backWindDot) * 0.18;
+        rawScore = backWindDot * windWeight + ridgeBonus - flatExposurePenalty + (shoreQuality - 0.30) * 0.30;
       }
 
       rawSegs.push({
@@ -819,6 +829,8 @@
         bx: pB[0], by: pB[1],
         mx, my, nx, ny,
         backWindDot,
+        ridgeShelter,
+        peakDh: topo.peakDh || 0,
         shoreQuality,
         rawScore
       });
@@ -830,24 +842,30 @@
     for (let i = 0; i < n; i++) {
       let sumScore = 0;
       let sumDot = 0;
+      let sumShelter = 0;
       let wTot = 0;
       for (let k = -radius; k <= radius; k++) {
         const j = (i + k + n) % n;
         const w = radius + 1 - Math.abs(k);
         sumScore += rawSegs[j].rawScore * w;
         sumDot += rawSegs[j].backWindDot * w;
+        sumShelter += rawSegs[j].ridgeShelter * w;
         wTot += w;
       }
       const avgScore = sumScore / wTot;
       const avgDot = sumDot / wTot;
+      const avgShelter = sumShelter / wTot;
 
       let tier = 'avoid';
       if (windSpeed < 6) {
-        tier = (avgScore >= 0.32 && avgDot >= 0.12) ? 'best' : 'okay';
+        tier = (avgScore >= 0.30 && (avgDot >= 0.10 || avgShelter >= 0.32)) ? 'best' : 'okay';
       } else {
-        if (avgDot >= 0.32 && avgScore >= 0.28) {
+        // True best spot requires leeward bank OR strong mountain lee protection without oncoming lake waves
+        const strongBackWithHill = avgDot >= 0.22 && avgScore >= 0.27 && (avgShelter >= 0.12 || avgDot >= 0.50);
+        const deepMountainLee = avgShelter >= 0.48 && avgDot >= 0.04 && avgScore >= 0.30;
+        if (strongBackWithHill || deepMountainLee) {
           tier = 'best';
-        } else if (avgDot >= -0.14 && avgScore >= -0.05) {
+        } else if ((avgDot >= -0.16 && avgScore >= -0.05) || (avgShelter >= 0.32 && avgDot >= -0.26 && avgScore >= 0.06)) {
           tier = 'okay';
         }
       }
@@ -861,7 +879,8 @@
           nx: rawSegs[i].nx,
           ny: rawSegs[i].ny,
           tier,
-          backWindDot: Number(avgDot.toFixed(2))
+          backWindDot: Number(avgDot.toFixed(2)),
+          ridgeShelter: Number(avgShelter.toFixed(2))
         });
       }
     }

@@ -97,6 +97,11 @@
           </div>
         </div>
 
+        <!-- Mobile 2-Finger Nav / Pinch-Zoom Toggle -->
+        <button class="hud-mobile-nav active" id="btnMobileNavMode" type="button" title="Toggle 2-finger pan/pinch (scroll page with 1 finger) vs 1-finger pan">
+          2-Finger Nav
+        </button>
+
         <!-- Live Sonar Cursor Readout -->
         <div class="hud-box hud-sonar" id="sonarBox">
           <div class="hud-title">Sonar Cursor Probe</div>
@@ -186,6 +191,28 @@
           <div class="species-driver-box" id="speciesDriverBox">
             Loading species telemetry model...
           </div>
+        </section>
+
+        <!-- Fish Activity (Weather History + Pressure + Time) & Spawning Forecast -->
+        <section class="panel-card" id="activityCard">
+          <div class="panel-head">
+            <span class="panel-title">Fish Activity &amp; Spawning</span>
+            <span class="badge" id="spawningBadge">--</span>
+          </div>
+          <div class="activity-row">
+            <div>
+              <div class="activity-score-line">
+                <span class="activity-pct" id="activityPct">--%</span>
+                <span class="activity-state" id="activityLabel">--</span>
+              </div>
+              <div class="activity-bar-bg">
+                <div class="activity-bar-fill" id="activityBarFill" style="width:50%"></div>
+              </div>
+            </div>
+          </div>
+          <div class="activity-rationale" id="activityRationale">Analyzing 72h–7d weather stability...</div>
+          <div class="spawn-box" id="spawningNote">--</div>
+          <div class="cadence-box" id="cadenceAdvice">--</div>
         </section>
 
         <!-- 30-Day Weather History & Water Inertia Sparkline -->

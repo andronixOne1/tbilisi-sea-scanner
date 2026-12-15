@@ -201,7 +201,73 @@
     const liveCloud = h.cloud_cover[endIdx] ?? 50;
     const livePressure = h.surface_pressure[endIdx] ?? 958;
     const prevPressure = h.surface_pressure[Math.max(0, endIdx - 12)] ?? livePressure;
+    const prevPressure24 = h.surface_pressure[Math.max(0, endIdx - 24)] ?? livePressure;
     const pressureDelta12h = livePressure - prevPressure;
+    const pressureDelta24h = livePressure - prevPressure24;
+
+    // 72h barometric oscillation & 48h thermal drop (for cold-front / passivity detection)
+    let pressureOsc72 = 0;
+    for (let i = Math.max(6, endIdx - 66); i <= endIdx; i += 6) {
+      const pNow = h.surface_pressure[i] ?? livePressure;
+      const pPrev = h.surface_pressure[i - 6] ?? pNow;
+      pressureOsc72 += Math.abs(pNow - pPrev);
+    }
+
+    // Compare recent 24h mean air temp vs previous 48h mean (detects cold fronts)
+    const meanSlice = (arr, s, e) => {
+      let sum = 0, cnt = 0;
+      for (let k = Math.max(0, s); k <= Math.min(arr.length - 1, e); k++) {
+        if (arr[k] != null) { sum += arr[k]; cnt++; }
+      }
+      return cnt ? sum / cnt : 10;
+    };
+    const airMean24 = meanSlice(h.temperature_2m, endIdx - 23, endIdx);
+    const airMeanPrev48 = meanSlice(h.temperature_2m, endIdx - 71, endIdx - 24);
+    const airTemp48hDelta = airMean24 - airMeanPrev48;
+
+    // 7-day day-to-day air temp volatility + wind variance
+    const recent7Start = Math.max(0, endIdx - 167);
+    const dayMeans7 = [];
+    for (let k = recent7Start; k <= endIdx; k += 24) {
+      dayMeans7.push(meanSlice(h.temperature_2m, k, Math.min(endIdx, k + 23)));
+    }
+    let airSwing7d = 0;
+    for (let k = 1; k < dayMeans7.length; k++) {
+      airSwing7d += Math.abs(dayMeans7[k] - dayMeans7[k - 1]);
+    }
+    const avgDailyTempJump = dayMeans7.length > 1 ? airSwing7d / (dayMeans7.length - 1) : 1.0;
+
+    // Wind direction & speed variability over 72h
+    let windMax72 = 0, windMin72 = 999;
+    for (let i = winStart; i <= endIdx; i++) {
+      const ws = h.wind_speed_10m[i] ?? 8;
+      if (ws > windMax72) windMax72 = ws;
+      if (ws < windMin72) windMin72 = ws;
+    }
+    const windRange72 = Math.max(0, windMax72 - windMin72);
+
+    // Combined Weather Volatility Index (0..100)
+    // High score = rapid multi-day weather shifts, cold fronts, high pressure oscillation -> fish turn passive
+    const weatherVolatilityScore = Math.round(Math.max(0, Math.min(100,
+      (pressureOsc72 / 24) * 38 +
+      (Math.max(0, -airTemp48hDelta) / 6) * 28 +
+      (avgDailyTempJump / 4.5) * 22 +
+      (windRange72 / 30) * 12
+    )));
+
+    let frontalState = 'stable';
+    if (pressureDelta12h <= -1.2 || (pressureDelta24h <= -2.0 && liveCloud >= 55)) {
+      frontalState = 'pre_frontal';
+    } else if ((pressureDelta12h >= 1.3 && airTemp48hDelta <= -1.2) || (pressureDelta24h >= 2.5 && liveCloud < 45)) {
+      frontalState = 'post_frontal';
+    } else if (weatherVolatilityScore >= 58) {
+      frontalState = 'volatile';
+    }
+
+    const month = targetDate.getMonth(); // 0=Jan .. 11=Dec
+    const isWarmingSeason = overrides.seasonHint
+      ? overrides.seasonHint === 'spring'
+      : (month >= 0 && month <= 5) || (estSurfTemp > surfSeries[Math.max(0, endIdx - 240)] + 0.35);
 
     const effectiveMixWind = typeof overrides.windSpeed === 'number'
       ? (wind72RMS * 0.4 + overrides.windSpeed * 0.6)
@@ -324,6 +390,14 @@
       liveCloud: Math.round(liveCloud),
       livePressure: Number(livePressure.toFixed(1)),
       pressureDelta12h: Number(pressureDelta12h.toFixed(1)),
+      pressureDelta24h: Number(pressureDelta24h.toFixed(1)),
+      pressureOsc72: Number(pressureOsc72.toFixed(1)),
+      airTemp48hDelta: Number(airTemp48hDelta.toFixed(1)),
+      avgDailyTempJump: Number(avgDailyTempJump.toFixed(1)),
+      weatherVolatilityScore,
+      frontalState,
+      isWarmingSeason,
+      seasonHint: overrides.seasonHint || null,
       regime,
       regimeLabel,
       thermoclineDepth: thermoclineDepth ? Number(thermoclineDepth.toFixed(1)) : null,

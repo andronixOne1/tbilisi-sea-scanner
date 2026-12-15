@@ -902,6 +902,103 @@ select.sim-select {
   user-select: none;
 }
 
+/* Fish Activity & Spawning Card */
+.activity-row {
+  margin-bottom: 7px;
+}
+
+.activity-score-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 5px;
+}
+
+.activity-pct {
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--accent-emerald);
+}
+
+.activity-state {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.activity-bar-bg {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(8, 13, 24, 0.8);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.activity-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #10b981);
+  transition: width 0.25s ease;
+}
+
+.activity-rationale {
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.spawn-box {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(168, 85, 247, 0.09);
+  border-left: 3px solid #a855f7;
+  font-size: 11px;
+  line-height: 1.38;
+  color: #e9d5ff;
+  margin-bottom: 6px;
+}
+
+.cadence-box {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.08);
+  border-left: 3px solid var(--accent-emerald);
+  font-size: 11px;
+  line-height: 1.38;
+  color: #d1fae5;
+}
+
+.badge.spawn {
+  background: rgba(168, 85, 247, 0.18);
+  color: #e9d5ff;
+  border-color: rgba(168, 85, 247, 0.45);
+}
+
+.hud-mobile-nav {
+  display: none;
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: rgba(11, 17, 30, 0.88);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  z-index: 5;
+}
+
+.hud-mobile-nav.active {
+  color: #e0f2fe;
+  border-color: var(--accent-cyan);
+  background: rgba(14, 116, 144, 0.55);
+}
+
 @media (max-width: 1020px) {
   html, body {
     overflow: auto;
@@ -917,6 +1014,17 @@ select.sim-select {
     height: 54vh;
     min-height: 340px;
     touch-action: none;
+  }
+  .map-stage.two-finger-mode {
+    touch-action: pan-y;
+  }
+  .map-stage.two-finger-mode #chartCanvas {
+    touch-action: pan-y;
+  }
+  .hud-mobile-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
   }
   .time-dock {
     padding: 12px 14px 14px;

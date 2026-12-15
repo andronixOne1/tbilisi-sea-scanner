@@ -10,10 +10,12 @@
     weatherData: window.TbilisiWeather.generateFallbackWeather(new Date()),
     timeOffsetHours: 0,
     todMinutes: null, // null = current live local time; 0..1425 when sliding Time of Day
+    twoFingerNav: true, // Google Maps style: 2 fingers pan & pinch-zoom on mobile while 1 finger scrolls page
     overrides: {
       windSpeed: null,
       windDir: null,
       forcedSurfTemp: null,
+      seasonHint: null,
       lightOverride: 'auto'
     },
     limno: null,
@@ -74,6 +76,7 @@
     if (state.overrides.windSpeed !== null) ov.windSpeed = state.overrides.windSpeed;
     if (state.overrides.windDir !== null) ov.windDir = state.overrides.windDir;
     if (state.overrides.forcedSurfTemp !== null) ov.forcedSurfTemp = state.overrides.forcedSurfTemp;
+    if (state.overrides.seasonHint !== null) ov.seasonHint = state.overrides.seasonHint;
     ov.timeMinutes = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
 
     state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov);
@@ -201,6 +204,24 @@
 
     document.getElementById('targetDepthBadge').textContent = res.targetDepthLabel;
     document.getElementById('speciesDriverBox').innerHTML = `<strong>${res.meta.name} (${res.meta.sizeTag}):</strong> ${res.keyDriverNote}`;
+
+    // Fish Activity & Spawning Card
+    if (res.activity) {
+      const act = res.activity;
+      const pctEl = document.getElementById('activityPct');
+      pctEl.textContent = `${act.activityScore}%`;
+      pctEl.style.color = act.activityScore >= 68 ? '#34d399' : act.activityScore <= 42 ? '#f87171' : '#fbbf24';
+      document.getElementById('activityLabel').textContent = act.activityLabel;
+      document.getElementById('activityBarFill').style.width = `${act.activityScore}%`;
+
+      const spBadge = document.getElementById('spawningBadge');
+      spBadge.textContent = act.spawningPhase;
+      spBadge.className = (act.spawningCode === 'spawning' || act.spawningCode === 'prespawn') ? 'badge spawn' : 'badge';
+
+      document.getElementById('activityRationale').textContent = act.weatherRationale;
+      document.getElementById('spawningNote').innerHTML = `<strong>Season / Spawning:</strong> ${act.spawningNote}`;
+      document.getElementById('cadenceAdvice').innerHTML = `<strong>Lure Cadence:</strong> ${act.cadenceAdvice}`;
+    }
 
     // Time-of-Day Big Slider Dock sync
     const activeMins = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
@@ -458,36 +479,104 @@
     renderer.view.cy += wyBefore - wyAfter;
   }, { passive: false });
 
-  // Mobile Touch Pan & Tap-for-Spot Support
+  // Mobile Google Maps-style Two-Finger Pan & Pinch-to-Zoom + Tap-for-Spot
   let touchStart = null;
   let touchMoved = false;
   let touchViewStart = null;
+  let pinchState = null;
+
+  function syncMobileNavMode() {
+    mapStage.classList.toggle('two-finger-mode', state.twoFingerNav);
+    const btn = document.getElementById('btnMobileNavMode');
+    if (btn) {
+      btn.classList.toggle('active', state.twoFingerNav);
+      btn.textContent = state.twoFingerNav ? '2-Finger Nav' : '1-Finger Pan';
+    }
+  }
+  syncMobileNavMode();
+
+  const btnMobileNav = document.getElementById('btnMobileNavMode');
+  if (btnMobileNav) {
+    btnMobileNav.addEventListener('click', () => {
+      state.twoFingerNav = !state.twoFingerNav;
+      syncMobileNavMode();
+    });
+  }
+
+  function getTwoTouchMetrics(touches, rect) {
+    const t0 = touches[0];
+    const t1 = touches[1];
+    const x0 = t0.clientX - rect.left;
+    const y0 = t0.clientY - rect.top;
+    const x1 = t1.clientX - rect.left;
+    const y1 = t1.clientY - rect.top;
+    return {
+      midX: (x0 + x1) * 0.5,
+      midY: (y0 + y1) * 0.5,
+      dist: Math.max(10, Math.hypot(x1 - x0, y1 - y0))
+    };
+  }
 
   canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 1) {
+    if (e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      touchStart = null;
+      touchMoved = true;
+      const rect = canvas.getBoundingClientRect();
+      pinchState = getTwoTouchMetrics(e.touches, rect);
+    } else if (e.touches.length === 1 && !pinchState) {
       const t = e.touches[0];
       touchStart = { x: t.clientX, y: t.clientY };
       touchMoved = false;
       touchViewStart = { cx: renderer.view.cx, cy: renderer.view.cy };
     }
-  }, { passive: true });
+  }, { passive: false });
 
   canvas.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 1 && touchStart) {
+    if (e.touches.length === 2) {
+      if (e.cancelable) e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const cur = getTwoTouchMetrics(e.touches, rect);
+      if (!pinchState) {
+        pinchState = cur;
+        return;
+      }
+      // Anchor the world point under previous midpoint and keep it locked under new midpoint while scaling
+      const [wxAnchor, wyAnchor] = renderer.screenToWorld(pinchState.midX, pinchState.midY);
+      const scaleFactor = cur.dist / pinchState.dist;
+      const nextZoom = Math.max(renderer.view.fitZoom * 0.7, Math.min(renderer.view.fitZoom * 9, renderer.view.zoom * scaleFactor));
+      renderer.view.zoom = nextZoom;
+
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      renderer.view.cx = wxAnchor - (cur.midX - w * 0.5) / nextZoom;
+      renderer.view.cy = wyAnchor + (cur.midY - h * 0.5) / nextZoom;
+
+      pinchState = cur;
+      return;
+    }
+
+    if (e.touches.length === 1 && touchStart && !pinchState) {
       const t = e.touches[0];
       const dx = t.clientX - touchStart.x;
       const dy = t.clientY - touchStart.y;
-      if (Math.hypot(dx, dy) > 6) {
+      if (Math.hypot(dx, dy) > 8) {
         touchMoved = true;
-        e.preventDefault();
-        renderer.view.cx = touchViewStart.cx - dx / renderer.view.zoom;
-        renderer.view.cy = touchViewStart.cy + dy / renderer.view.zoom;
+        if (!state.twoFingerNav) {
+          if (e.cancelable) e.preventDefault();
+          renderer.view.cx = touchViewStart.cx - dx / renderer.view.zoom;
+          renderer.view.cy = touchViewStart.cy + dy / renderer.view.zoom;
+        }
       }
     }
   }, { passive: false });
 
   canvas.addEventListener('touchend', (e) => {
-    if (touchStart && !touchMoved && e.changedTouches.length === 1) {
+    if (e.touches.length < 2) {
+      pinchState = null;
+    }
+    if (e.touches.length === 0 && touchStart && !touchMoved && e.changedTouches.length === 1) {
       const t = e.changedTouches[0];
       const rect = canvas.getBoundingClientRect();
       const sx = t.clientX - rect.left;
@@ -500,7 +589,9 @@
         renderClickedSpotCard();
       }
     }
-    touchStart = null;
+    if (e.touches.length === 0) {
+      touchStart = null;
+    }
   }, { passive: true });
 
   // Big Time-of-Day Slider (desktop & mobile)
@@ -549,7 +640,7 @@
   function resetToLive() {
     state.timeOffsetHours = 0;
     state.todMinutes = null;
-    state.overrides = { windSpeed: null, windDir: null, forcedSurfTemp: null, lightOverride: 'auto' };
+    state.overrides = { windSpeed: null, windDir: null, forcedSurfTemp: null, seasonHint: null, lightOverride: 'auto' };
     document.getElementById('timeScrub').value = 0;
     document.getElementById('simWind').value = Math.round(state.limno?.liveWindSpeed ?? 8);
     document.getElementById('simWindVal').textContent = 'Auto';
@@ -579,6 +670,7 @@
       const presetTemps = { spring: 14.0, summer: 25.0, autumn: 13.0 };
       const t = presetTemps[p];
       state.overrides.forcedSurfTemp = t;
+      state.overrides.seasonHint = p;
       document.getElementById('simTemp').value = t;
       document.getElementById('simTempVal').textContent = `${t.toFixed(1)}°C`;
       recomputeModel();

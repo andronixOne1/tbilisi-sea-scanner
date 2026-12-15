@@ -195,18 +195,214 @@
     return out;
   }
 
+  function computeActivityAndSpawning(limno, speciesId, light) {
+    const t = limno.estSurfTemp;
+    const isWarming = limno.isWarmingSeason;
+    const month = limno.targetDate.getMonth(); // 0=Jan .. 11=Dec
+    const isSpringSim = limno.seasonHint === 'spring';
+    const allowPikeSpawn = isWarming && (isSpringSim || month <= 4);
+    const allowPerchSpawn = isWarming && (isSpringSim || month <= 5);
+    const allowZanderSpawn = isWarming && (isSpringSim || month <= 6);
+
+    // 1. Spawning Window Detection (Temperature + Photoperiod / Warming Trend)
+    let spawningPhase = 'Seasonal Feeding';
+    let spawningCode = 'normal';
+    let spawningNote = 'Outside reproductive window; fish follow thermal, oxygen, and forage cues.';
+    let spawnFeedAdj = 0;
+
+    if (speciesId === 'large_pike' || speciesId === 'small_pike') {
+      if (allowPikeSpawn && t >= 4.6 && t < 6.4) {
+        spawningPhase = 'Pre-Spawn Staging';
+        spawningCode = 'prespawn';
+        spawningNote = `Water (${t}°C) approaching Pike 6–12°C trigger: heavy females stage along deep points outside sheltered bays.`;
+        spawnFeedAdj = 10;
+      } else if (allowPikeSpawn && t >= 6.4 && t <= 12.2) {
+        spawningPhase = 'Active Spawning (6–12°C)';
+        spawningCode = 'spawning';
+        spawningNote = `Peak Pike spawning band (6–12°C): fish push shallow (1–4.5m) along inner weed edges & flooded bays; feeding becomes sporadic.`;
+        spawnFeedAdj = -14;
+      } else if (allowPikeSpawn && t > 12.2 && t <= 14.8) {
+        spawningPhase = 'Post-Spawn Recovery';
+        spawningCode = 'postspawn';
+        spawningNote = `Post-spawn dispersal (12–15°C): pike rest near 3–6m outer weed walls before aggressive spring feeding.`;
+        spawnFeedAdj = 6;
+      } else if (limno.regime === 'winter') {
+        spawningPhase = 'Winter Slow Metabolism';
+        spawningNote = 'Cold winter water slows digestion; pike conserve energy near deep drop-offs with intermittent feeding windows.';
+      } else if (limno.regime === 'autumn_turnover') {
+        spawningPhase = 'Autumn Pre-Winter Gorge';
+        spawningNote = 'Cooling turnover (10–16°C) triggers high feeding drive ahead of winter.';
+        spawnFeedAdj = 12;
+      } else if (limno.regime === 'summer_stratified') {
+        spawningPhase = 'Summer Oxythermal Hold';
+        spawningNote = 'Summer thermal squeeze concentrates feeding around the thermocline & cool inflows.';
+      }
+    } else if (speciesId === 'perch') {
+      if (allowPerchSpawn && t >= 7.2 && t < 9.2) {
+        spawningPhase = 'Pre-Spawn Staging';
+        spawningCode = 'prespawn';
+        spawningNote = `Water (${t}°C) nearing Perch 9–14°C threshold; schools stage on 6–10m shelves outside bays.`;
+        spawnFeedAdj = 8;
+      } else if (allowPerchSpawn && t >= 9.2 && t <= 14.2) {
+        spawningPhase = 'Active Spawning (9–14°C)';
+        spawningCode = 'spawning';
+        spawningNote = `Peak Perch spawning (egg ribbons laid over 15–50m weeds & brush): schools hug shallow cover (2–6m) with selective bites.`;
+        spawnFeedAdj = -12;
+      } else if (allowPerchSpawn && t > 14.2 && t <= 16.2) {
+        spawningPhase = 'Post-Spawn Dispersal';
+        spawningCode = 'postspawn';
+        spawningNote = 'Post-spawn perch regroup onto 40–50m weed edges and offshore humps.';
+        spawnFeedAdj = 10;
+      } else if (limno.regime === 'winter') {
+        spawningPhase = 'Winter Tight Schooling';
+        spawningNote = 'Winter perch school tightly on 8–15m humps; short bite windows around midday or twilight.';
+      } else if (limno.regime === 'autumn_turnover') {
+        spawningPhase = 'Autumn Feeding Schools';
+        spawningNote = 'Turnover mixes oxygen top-to-bottom, driving active perch schooling.';
+        spawnFeedAdj = 10;
+      }
+    } else if (speciesId === 'zander') {
+      if (allowZanderSpawn && t >= 9.5 && t < 12.0) {
+        spawningPhase = 'Pre-Spawn Staging';
+        spawningCode = 'prespawn';
+        spawningNote = `Water (${t}°C) approaching Zander 12–16°C window; fish stage on clean gravel shelves (4–9m).`;
+        spawnFeedAdj = 10;
+      } else if (allowZanderSpawn && t >= 12.0 && t <= 16.2) {
+        spawningPhase = 'Nesting & Guarding (12–16°C)';
+        spawningCode = 'spawning';
+        spawningNote = `Male Zander build & guard nests on clean gravel/stone shelves (3–8m). Avoid sharp cold drops; defensive strikes on slow bottom jigs.`;
+        spawnFeedAdj = -6;
+      } else if (allowZanderSpawn && t > 16.2 && t <= 18.2) {
+        spawningPhase = 'Post-Spawn Feeding Surge';
+        spawningCode = 'postspawn';
+        spawningNote = 'Post-spawn recovery drives aggressive feeding along outside weed corridors and humps.';
+        spawnFeedAdj = 14;
+      } else if (limno.regime === 'winter') {
+        spawningPhase = 'Winter Deep Structure Hold';
+        spawningNote = 'Cold winter water holds zander near deep hard-bottom bluffs during day, lifting shallower at dusk/night.';
+      } else if (limno.regime === 'autumn_turnover') {
+        spawningPhase = 'Autumn Low-Light Hunt';
+        spawningNote = 'Cooler mixed water drives strong dusk/night hunting on clean gravel bars.';
+        spawnFeedAdj = 12;
+      }
+    }
+
+    // 2. Weather-History & Barometric Activity Index (0..100%)
+    // Grounded in Stoner (2004), cold-front light/temperature cascade & physoclistic/physostomous physiology
+    let score = 58;
+
+    // Seasonal metabolic baseline
+    if (limno.regime === 'winter') score -= 12;
+    else if (limno.regime.includes('turnover')) score += 10;
+
+    // Diurnal window + light sensitivity
+    if (speciesId === 'zander') {
+      if (light.isTwilight || light.isNight) score += 16;
+      else if (light.phase === 'bright') score -= 16;
+      else if (light.phase === 'overcast') score += 5;
+    } else if (speciesId === 'perch') {
+      if (light.isTwilight) score += 16;
+      else if (light.isNight) score -= 22;
+      else if (light.phase === 'overcast') score += 6;
+    } else {
+      if (light.isTwilight) score += 13;
+      else if (light.isNight) score -= 14;
+      else if (limno.regime === 'winter' && light.afternoonWarmth > 0.5) score += 7;
+    }
+
+    // Weather History Volatility Penalty (rapid multi-day changes make predators passive)
+    const vol = limno.weatherVolatilityScore ?? 25;
+    if (vol >= 62) score -= 24;
+    else if (vol >= 42) score -= 13;
+    else if (vol <= 24) score += 10; // multi-day stability lets fish acclimate & feed
+
+    // Barometric & Frontal Cascade (Stoner 2004; pre-front low light vs post-front bluebird crash)
+    const isPhysoclist = speciesId === 'perch' || speciesId === 'zander';
+    if (limno.frontalState === 'pre_frontal') {
+      score += isPhysoclist ? 12 : 16; // Pike (physostomous) & low-light predators surge ahead of fronts
+    } else if (limno.frontalState === 'post_frontal') {
+      score -= isPhysoclist ? 22 : 15; // Closed swim bladders + bright post-front skies suppress biting
+    }
+
+    // Wind-driven oxygenation & surface light break (8-22 km/h ideal; >32 km/h harsh)
+    if (limno.liveWindSpeed >= 7 && limno.liveWindSpeed <= 24) score += 6;
+    else if (limno.liveWindSpeed > 32) score -= 8;
+
+    score += spawnFeedAdj;
+    score = Math.round(Math.max(12, Math.min(96, score)));
+
+    let activityLabel = 'Moderate / Opportunistic';
+    let activityTier = 'moderate';
+    if (score >= 70) {
+      activityLabel = 'High / Active Feeding Window';
+      activityTier = 'high';
+    } else if (score <= 38) {
+      activityLabel = 'Passive / Post-Frontal Lock';
+      activityTier = 'passive';
+    } else if (score <= 52) {
+      activityLabel = 'Cautious / Selective Bite';
+      activityTier = 'cautious';
+    }
+
+    // Build weather-history rationale & lure cadence recommendation
+    const reasons = [];
+    if (vol >= 55) {
+      reasons.push(`High 72h weather volatility (${vol}/100, ${limno.pressureOsc72} hPa swings / ${limno.avgDailyTempJump}°C daily temp jumps) — rapid shifts trigger metabolic & behavioral passivity (Stoner 2004).`);
+    } else if (vol <= 28) {
+      reasons.push(`Stable multi-day weather (${vol}/100 volatility) lets predators settle into predictable patrol routes.`);
+    } else {
+      reasons.push(`Moderate 72h weather shifts (${vol}/100 volatility, 48h air trend ${limno.airTemp48hDelta > 0 ? '+' : ''}${limno.airTemp48hDelta}°C).`);
+    }
+
+    const fmtSign = (v) => (v > 0 ? `+${v}` : `${v}`);
+
+    if (limno.frontalState === 'pre_frontal') {
+      reasons.push(`Pre-frontal falling barometer (${fmtSign(limno.pressureDelta12h)} hPa/12h) with ${limno.liveCloud}% cloud lowers underwater glare and stimulates active hunting.`);
+    } else if (limno.frontalState === 'post_frontal') {
+      const pTxt = limno.pressureDelta12h >= 1.0
+        ? `${fmtSign(limno.pressureDelta12h)} hPa/12h`
+        : `${fmtSign(limno.pressureDelta24h)} hPa/24h`;
+      reasons.push(`Post-frontal rising pressure (${pTxt}) + cooling air (${fmtSign(limno.airTemp48hDelta)}°C/48h) induces cold-front passivity${isPhysoclist ? ' (especially strong in closed-swim-bladder Percids)' : ''}.`);
+    } else {
+      reasons.push(`Steady barometric trend (${limno.pressureDelta12h > 0 ? '+' : ''}${limno.pressureDelta12h} hPa/12h) at ${light.label}.`);
+    }
+
+    let cadenceAdvice = '';
+    if (score <= 42) {
+      cadenceAdvice = speciesId === 'zander' || speciesId === 'perch'
+        ? 'Fish are passive: downsize plastics (5–8 cm), hug bottom structure/bluffs tightly, and use long 3–6s dead-stick pauses on dropshot or light jigs.'
+        : 'Weather shifts have suppressed chase drive: switch to suspending jerkbaits or neutral-buoyancy swimbaits with 4–8s pauses right on drop edges.';
+    } else if (score >= 70) {
+      cadenceAdvice = 'High activity window: cover water faster with search baits (10–16 cm paddle-tails, spinnerbaits, crankbaits) along windward outside weed edges and inflows.';
+    } else {
+      cadenceAdvice = 'Moderate retrieve cadence: work medium-paced swimbaits or stepped jigs along contour breaks, pausing briefly near cover transitions.';
+    }
+
+    return {
+      activityScore: score,
+      activityLabel,
+      activityTier,
+      spawningPhase,
+      spawningCode,
+      spawningNote,
+      weatherRationale: reasons.join(' '),
+      cadenceAdvice
+    };
+  }
+
   function evaluateSpeciesCloudField(bath, limno, speciesId, options = {}) {
     const { cols, rows, inside, depth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight, basinFactor, landmarkM } = bath;
     const total = cols * rows;
     const raw = new Float32Array(total);
     const windFields = bath.computeWindFields(limno.liveWindSpeed, limno.liveWindDir);
     const light = getLightContext(limno, options.lightOverride);
+    const activity = computeActivityAndSpawning(limno, speciesId, light);
 
     // Wind & pressure activity modifiers
     const windActive = clamp01(limno.liveWindSpeed / 22);
     const harshWind = clamp01((limno.liveWindSpeed - 22) / 18);
-    // Falling or gently low pressure increases roaming; sharp rising spike tightens fish to bottom
-    const pressMod = limno.pressureDelta12h < -1.2 ? 1.08 : limno.pressureDelta12h > 1.8 ? 0.90 : 1.0;
+    const isPassive = activity.activityScore <= 44;
+    const pressMod = limno.pressureDelta12h < -1.2 ? 1.08 : isPassive ? 0.90 : 1.0;
 
     // Optimal depth target readout for HUD
     let targetDepthLabel = '';
@@ -309,6 +505,26 @@
         score = depthBand * weedPenalty * doGuard * struct * windTurbidityBoost;
       }
 
+      // Spawning & passive cold-front adjustments to spatial probability
+      if (activity.spawningCode === 'spawning') {
+        if (speciesId === 'large_pike' || speciesId === 'small_pike') {
+          // Pike spawning: shallow 1.2-4.5m sheltered coves & inner/outer 15-50m weed belt
+          const spawnZone = gauss(d, 2.8, 1.8) * (0.4 + 0.6 * wd + 0.35 * we + 0.3 * leew);
+          score = score * 0.35 + spawnZone * 0.85;
+        } else if (speciesId === 'perch') {
+          // Perch spawning: 2-6m submerged weeds & brush
+          const spawnZone = gauss(d, 4.0, 2.0) * (0.35 + 0.7 * wd + 0.4 * we);
+          score = score * 0.4 + spawnZone * 0.75;
+        } else if (speciesId === 'zander') {
+          // Zander nesting: 3-8m clean hard gravel/stone shelves outside dense weeds
+          const spawnZone = gauss(d, 5.2, 2.4) * (1 - wd * 0.85) * (0.35 + 0.75 * hb);
+          score = score * 0.45 + spawnZone * 0.7;
+        }
+      } else if (isPassive) {
+        // Passive cold-front lockjaw: predators tighten onto steep slopes & deeper structure
+        score *= (0.72 + 0.48 * Math.max(sl, hb * 0.85));
+      }
+
       raw[i] = clamp01(score * pressMod);
     }
 
@@ -383,6 +599,7 @@
       cloudField,
       windFields,
       light,
+      activity,
       targetDepthLabel,
       keyDriverNote,
       suggestions
@@ -732,6 +949,7 @@
     SPECIES_META,
     evaluateSpeciesCloudField,
     analyzeClickedSpot,
+    computeActivityAndSpawning,
     getLightContext
   };
 })(window);

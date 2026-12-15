@@ -134,6 +134,18 @@
 
     function refreshBathymetry() {
       const maxCap = bath.maxDepthCap || 45;
+      if (bathyCanvas.width !== bath.cols || bathyCanvas.height !== bath.rows) {
+        bathyCanvas.width = bath.cols;
+        bathyCanvas.height = bath.rows;
+        weedCanvas.width = bath.cols;
+        weedCanvas.height = bath.rows;
+        if (typeof cloudCanvas !== 'undefined') {
+          cloudCanvas.width = bath.cols;
+          cloudCanvas.height = bath.rows;
+          fogCanvas.width = bath.cols;
+          fogCanvas.height = bath.rows;
+        }
+      }
       if (maxCap <= 5) {
         contourLevels = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
       } else if (maxCap >= 50) {
@@ -175,6 +187,7 @@
     fogCanvas.width = bath.cols;
     fogCanvas.height = bath.rows;
     const fCtx = fogCanvas.getContext('2d');
+    let cloudContours = null;
 
     function setBathymetry(newBath) {
       bath = newBath;
@@ -344,6 +357,10 @@
       }
       cCtx.putImageData(img, 0, 0);
       fCtx.putImageData(fImg, 0, 0);
+      cloudContours = extractContours(
+        cloudField, bath.inside, bath.cols, bath.rows,
+        [0.58, 0.76, 0.89], bath.x0, bath.y1, bath.cellW, bath.cellH
+      );
     }
 
     function clipShorelinePath(context) {
@@ -475,17 +492,51 @@
         }
       }
 
-      // 5. Variable-Opacity Fish Concentration Clouds (multi-pass feathered cloud glow scaled by cell pixels)
+      // 5. Variable-Opacity Fish Concentration Clouds — crisp zoom-adaptive rendering + iso-hotspot rings when zoomed in
+      const zoomRatio = view.zoom / (view.fitZoom || view.zoom || 1);
       if (layers.clouds && cloudResult) {
         ctx.save();
-        ctx.filter = `blur(${Math.max(3, Math.min(18, Math.round(cellScreenW * 2.1)))}px)`;
-        ctx.globalAlpha = 0.78;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        const outerBlur = Math.max(0.8, Math.min(6.5, 5.2 / Math.sqrt(Math.max(1, zoomRatio))));
+        ctx.filter = `blur(${outerBlur.toFixed(1)}px)`;
+        ctx.globalAlpha = 0.72;
         ctx.drawImage(cloudCanvas, bx0, by0, bw, bh);
 
-        ctx.filter = `blur(${Math.max(1.5, Math.min(8, Math.round(cellScreenW * 0.75)))}px)`;
-        ctx.globalAlpha = 0.88;
+        const innerBlur = zoomRatio > 2.2 ? 0 : Math.max(0, 1.8 - zoomRatio * 0.65);
+        ctx.filter = innerBlur > 0.25 ? `blur(${innerBlur.toFixed(1)}px)` : 'none';
+        ctx.globalAlpha = zoomRatio > 2.0 ? 0.92 : 0.86;
         ctx.drawImage(cloudCanvas, bx0, by0, bw, bh);
         ctx.restore();
+
+        // When zoomed into coves/weedbeds (>= 1.45x), fade in vector concentration iso-contours for pinpoint pockets
+        if (cloudContours && zoomRatio >= 1.45) {
+          const isoAlpha = Math.min(1, (zoomRatio - 1.45) / 1.4);
+          const isoStyles = [
+            { lv: 0.58, color: `rgba(251, 191, 36, ${(0.28 * isoAlpha).toFixed(2)})`, lw: 0.9, dash: [4, 4] },
+            { lv: 0.76, color: `rgba(249, 115, 22, ${(0.52 * isoAlpha).toFixed(2)})`, lw: 1.25, dash: [] },
+            { lv: 0.89, color: `rgba(254, 240, 138, ${(0.78 * isoAlpha).toFixed(2)})`, lw: 1.6, dash: [] }
+          ];
+          ctx.save();
+          for (const st of isoStyles) {
+            const segs = cloudContours[st.lv];
+            if (!segs || !segs.length) continue;
+            ctx.strokeStyle = st.color;
+            ctx.lineWidth = st.lw;
+            ctx.setLineDash(st.dash);
+            ctx.beginPath();
+            for (let i = 0; i < segs.length; i++) {
+              const [[ax, ay], [bx, by]] = segs[i];
+              const [sax, say] = worldToScreen(ax, ay);
+              const [sbx, sby] = worldToScreen(bx, by);
+              ctx.moveTo(sax, say);
+              ctx.lineTo(sbx, sby);
+            }
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
 
         // Highlight selected suggested fishing cloud area with a soft radial aura (no dots!)
         if (selectedAreaRank && cloudResult.suggestions) {

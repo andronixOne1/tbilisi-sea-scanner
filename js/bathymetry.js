@@ -36,8 +36,13 @@
     const x1 = maxX + padM;
     const y1 = maxY + padM;
 
-    const cols = 220;
-    const rows = 180;
+    const isTbilisiSea = lakeId === 'tbilisi_sea';
+    const isLisi = lakeId === 'lisi_lake';
+    const isTurtle = lakeId === 'turtle_lake';
+    const isAlgeti = lakeId === 'algeti_reservoir';
+
+    const cols = (isTbilisiSea || isAlgeti) ? 340 : 280;
+    const rows = (isTbilisiSea || isAlgeti) ? 280 : 220;
     const cellW = (x1 - x0) / cols;
     const cellH = (y1 - y0) / rows;
 
@@ -54,11 +59,18 @@
     });
     const ovg = data.orthoVegGrid || null;
 
+    function getOvgCell(gr, gc) {
+      if (!ovg) return 0;
+      const idx = gr * ovg.cols + gc;
+      if (ovg.cellsStr) return ovg.cellsStr.charCodeAt(idx) - 48;
+      return (ovg.cells && ovg.cells[idx]) || 0;
+    }
+
     function sampleOrthoVegAt(lon, lat) {
-      if (!ovg || !ovg.cells) return null;
+      if (!ovg || (!ovg.cells && !ovg.cellsStr)) return null;
       const gc = Math.max(0, Math.min(ovg.cols - 1, Math.round(((lon - ovg.minLon) / (ovg.maxLon - ovg.minLon)) * (ovg.cols - 1))));
       const gr = Math.max(0, Math.min(ovg.rows - 1, Math.round(((ovg.maxLat - lat) / (ovg.maxLat - ovg.minLat)) * (ovg.rows - 1))));
-      const val = ovg.cells[gr * ovg.cols + gc] || 0;
+      const val = getOvgCell(gr, gc);
       let nearVeg = 0;
       let nearOpen = 0;
       for (let dr = -2; dr <= 2; dr++) {
@@ -66,7 +78,7 @@
           const rr = gr + dr;
           const cc = gc + dc;
           if (rr < 0 || rr >= ovg.rows || cc < 0 || cc >= ovg.cols) continue;
-          const nv = ovg.cells[rr * ovg.cols + cc] || 0;
+          const nv = getOvgCell(rr, cc);
           const w = 1 / (1 + Math.hypot(dr, dc));
           if (nv > 0) nearVeg = Math.max(nearVeg, w);
           else nearOpen = Math.max(nearOpen, w);
@@ -163,10 +175,6 @@
     const sandyFloor = new Float32Array(total); // 1 = sandy/silty floor (upper half of smaller sea)
     const reedDensity = new Float32Array(total); // 0..1 emergent reedbed density (Lisi / Turtle shallow lakes)
 
-    const isTbilisiSea = lakeId === 'tbilisi_sea';
-    const isLisi = lakeId === 'lisi_lake';
-    const isTurtle = lakeId === 'turtle_lake';
-    const isAlgeti = lakeId === 'algeti_reservoir';
     const sonarM = (!isTbilisiSea && Array.isArray(data.sonarPoints))
       ? data.sonarPoints.map(([lon, lat, d]) => {
           const [sx, sy] = toMeters(lon, lat);
@@ -223,8 +231,8 @@
           const southBluffBias = Math.max(0, sh.ny * 0.75 - sh.nx * 0.45);
           const northShelfBias = Math.max(0, -sh.ny * 0.65 + sh.nx * 0.35);
 
-          const [, cellLatInit] = toLonLat(px, py);
-          const isSmallSea = cellLatInit <= 41.7262 && px > 1800;
+          const [cLon, cLat] = toLonLat(px, py);
+          const isSmallSea = cLat <= 41.7262 && px > 1800;
           const slopeMult = 1.0 + southBluffBias * 0.85 - northShelfBias * 0.32;
           const maxBasinCap = isSmallSea ? 6.8 : (18.5 + axisNW * 19.0);
 
@@ -246,29 +254,47 @@
           const rockSuppress = 1 - Math.min(0.65, southBluffBias * 0.45);
           const innerRamp = Math.max(0, Math.min(1, (dShore - 12) / 8));
           const outerDrop = Math.max(0, Math.min(1, (54 - dShore) / 10));
-          let wDens = Math.max(0, Math.min(1, innerRamp * outerDrop * rockSuppress));
-          let wEdge = Math.exp(-0.5 * Math.pow(Math.abs(dShore - 47) / 9.5, 2)) * (0.55 + 0.45 * rockSuppress);
+          let wDens = Math.max(0, Math.min(1, innerRamp * outerDrop * rockSuppress * 0.85));
+          let wEdge = Math.exp(-0.5 * Math.pow(Math.abs(dShore - 47) / 9.5, 2)) * (0.48 + 0.42 * rockSuppress);
           let orthoReed = 0;
+
+          // Exact 280x235 NAPR z=16 orthophoto weedbeds, flooded coves, Marina & Smaller Sea vegetation
+          const orthoSample = sampleOrthoVegAt(cLon, cLat);
+          if (orthoSample) {
+            if (orthoSample.val === 2) {
+              wDens = Math.max(wDens, 0.94);
+              orthoReed = Math.max(orthoReed, 0.78);
+            } else if (orthoSample.val === 1) {
+              wDens = Math.max(wDens, 0.84);
+            }
+            if (orthoSample.edge > 0.05) {
+              wEdge = Math.max(wEdge, orthoSample.edge * 0.94);
+            }
+          }
+
           for (const cp of orthoCoverM) {
-            const dc = Math.hypot(px - cp.x, py - cp.y);
-            if (dc < cp.rM * 1.45) {
+            const dxC = px - cp.x;
+            const dyC = py - cp.y;
+            const maxRC = cp.rM * 1.45;
+            if (Math.abs(dxC) > maxRC || Math.abs(dyC) > maxRC) continue;
+            const dc = Math.hypot(dxC, dyC);
+            if (dc < maxRC) {
               const w = Math.exp(-0.5 * Math.pow(dc / (cp.rM * 0.65), 2));
               wDens = Math.max(wDens, cp.weed * w);
               orthoReed = Math.max(orthoReed, cp.reed * w);
               const rim = Math.exp(-0.5 * Math.pow((dc - cp.rM * 0.85) / (cp.rM * 0.28), 2));
-              wEdge = Math.max(wEdge, rim * 0.78);
+              wEdge = Math.max(wEdge, rim * 0.84);
             }
           }
           weedDensity[idx] = wDens;
           reedDensity[idx] = orthoReed;
           weedEdgeScore[idx] = wEdge;
 
-          const [, cellLat] = toLonLat(px, py);
-          const inUpperSmallSea = cellLat <= 41.7262 && cellLat >= 41.7186 && px > 1800;
+          const inUpperSmallSea = cLat <= 41.7262 && cLat >= 41.7186 && px > 1800;
           let sandy = 0;
           if (inUpperSmallSea) {
-            const upperBand = Math.max(0, Math.min(1, (cellLat - 41.7186) / 0.0018)) *
-                              Math.max(0, Math.min(1, (41.7264 - cellLat) / 0.0014));
+            const upperBand = Math.max(0, Math.min(1, (cLat - 41.7186) / 0.0018)) *
+                              Math.max(0, Math.min(1, (41.7264 - cLat) / 0.0014));
             sandy = upperBand * 0.92;
           }
           sandyFloor[idx] = sandy;
@@ -409,6 +435,7 @@
           for (let k = 0; k < anchorsM.length; k++) {
             const dx = px - anchorsM[k].x;
             const dy = py - anchorsM[k].y;
+            if (dx > rMax || dx < -rMax || dy > rMax || dy < -rMax) continue;
             const dSq = dx * dx + dy * dy;
             if (dSq > rSqMax) continue;
             const w = Math.exp(-0.5 * dSq / (215 * 215));

@@ -227,7 +227,7 @@
       <div class="spot-current-box">
         <strong>${sp.currentEffectLabel}:</strong> ${sp.currentNarrative}
       </div>
-      <div class="spot-advice" style="margin-bottom:5px"><strong>Optics &amp; Clarity:</strong> ${sp.waterClarityLabel} (${sp.turbidityPct}% turbidity) · ${sp.underwaterLuxLabel} at ${sp.bestZ}m · Fetch ${sp.fetchM}m / Wave ${sp.waveHeightM.toFixed(2)}m.</div>
+      <div class="spot-advice" style="margin-bottom:5px"><strong>Optics &amp; Cover:</strong> ${sp.waterClarityLabel} (${sp.turbidityPct}% turb) · Weed ${sp.weedPct ?? 0}% (Edge ${sp.weedEdgePct ?? 0}%) · ${sp.underwaterLuxLabel} @ ${sp.bestZ}m · Wave ${sp.waveHeightM.toFixed(2)}m.</div>
       <div class="spot-advice"><strong>Rig &amp; Depth Advice:</strong> ${sp.depthAdvice}</div>
     `;
   }

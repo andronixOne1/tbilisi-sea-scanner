@@ -798,7 +798,7 @@
         try { localStorage.setItem(SONAR_STORAGE_KEY, JSON.stringify(pts.slice(0, 4000))); } catch (_) {}
       }
     } else {
-      statusEl.textContent = 'C-MAP Genesis Contours + Basin Model';
+      statusEl.textContent = 'C-MAP Genesis + Fish Deeper Unified';
       clearEl.style.display = 'none';
       if (persist) {
         try { localStorage.removeItem(SONAR_STORAGE_KEY); } catch (_) {}

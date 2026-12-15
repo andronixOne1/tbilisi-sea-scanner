@@ -115,33 +115,32 @@
       {
         id: 'sandy_fog_zone',
         name: 'Upper Small Sea (Sandy Fog Zone)',
-        shortName: 'Sandy Foggy Basin',
+        shortName: 'Sandy Fog Basin (4-7m)',
         type: 'sandy_fog',
         lon: 44.8858,
         lat: 41.7224,
         radiusM: 480,
-        depthBonus: -4.2,
-        desc: 'Upper half of the smaller sea with a sandy floor and persistently foggy/turbid water; dims midday light for Zander & Pike.'
+        desc: 'Upper half of the smaller sea mapped at 2–7.3m on Fish Deeper with a sandy floor and persistently foggy water.'
       },
       {
         id: 'samgori_basin',
-        name: 'Lower Small Sea (Samgori Deep)',
-        shortName: 'Lower Samgori Basin',
+        name: 'Lower Small Sea (Samgori Basin)',
+        shortName: 'Samgori Basin (2-5m)',
         type: 'basin',
         lon: 44.8888,
         lat: 41.7182,
         radiusM: 420,
-        desc: 'Lower half of the smaller sea (12–21m) transitioning from sandy silt toward firmer stone/riprap near the dam.'
+        desc: 'Lower half of the smaller sea mapped at 1.3–5m on Fish Deeper, tapering to a 3.6m pocket near the dam.'
       },
       {
         id: 'dam_wall',
         name: 'Samgori Dam & Outfall Riprap',
-        shortName: 'SE Dam Riprap',
+        shortName: 'SE Dam Riprap (3.6m)',
         type: 'dam',
         lon: 44.8908,
         lat: 41.7154,
         radiusM: 360,
-        desc: 'Hard concrete and rock embankment at the southeastern outlet; clean weed-free stone favored by Zander.'
+        desc: 'Southeastern dam embankment with a 3.6m outfall pocket and 1.3m corner shelf mapped on Fish Deeper.'
       }
     ],
     // Calibrated C-MAP Genesis contour anchors [lon, lat, depthM] digitized from user's C-MAP Social Map views
@@ -172,12 +171,31 @@
       [44.8415, 41.7440, 27.0], [44.8435, 41.7418, 16.0], [44.8475, 41.7405, 20.0],
       [44.8525, 41.7385, 20.0], [44.8565, 41.7405, 25.0], [44.8615, 41.7425, 25.0],
       [44.8645, 41.7445, 12.0], [44.8675, 41.7405, 18.0],
-      // SE Approaches & Canal Narrows (Img 2, 3, 4, 5)
+      // SE Approaches & Canal Narrows (C-MAP + Deeper Img 2, 3, 4)
       [44.8575, 41.7370, 17.0], [44.8635, 41.7365, 20.0], [44.8675, 41.7365, 18.0],
       [44.8715, 41.7375, 10.0], [44.8740, 41.7365, 4.0], [44.8635, 41.7345, 10.0],
       [44.8685, 41.7340, 15.0], [44.8725, 41.7340, 12.0], [44.8775, 41.7345, 4.0],
       [44.8705, 41.7315, 10.0], [44.8745, 41.7315, 10.0], [44.8785, 41.7315, 5.0],
-      [44.8755, 41.7290, 6.0], [44.8780, 41.7290, 6.0], [44.8802, 41.7275, 3.0]
+      [44.8755, 41.7290, 6.0], [44.8780, 41.7290, 6.0], [44.8802, 41.7275, 3.0],
+      // Fish Deeper Additional Coverage: Marina Cove, SW Shore, NW Wall & Smaller SE Sea (Deeper Img 1-4)
+      // NW Headwall & West Wall (Deeper Img 4)
+      [44.8130, 41.7625, 4.0], [44.8142, 41.7600, 10.0], [44.8165, 41.7565, 17.0],
+      [44.8195, 41.7550, 2.6], [44.8215, 41.7552, 3.3], [44.8240, 41.7545, 10.0],
+      [44.8178, 41.7668, 4.3], [44.8195, 41.7675, 16.0], [44.8235, 41.7662, 20.0],
+      // SW Shore & Marina Cove (Deeper Img 2, 3)
+      [44.8305, 41.7475, 3.6], [44.8355, 41.7458, 7.0], [44.8410, 41.7435, 5.6],
+      [44.8465, 41.7400, 6.6], [44.8495, 41.7385, 6.3], [44.8515, 41.7385, 15.0],
+      [44.8540, 41.7392, 13.0], [44.8555, 41.7392, 19.0], [44.8572, 41.7388, 21.0],
+      [44.8645, 41.7362, 7.3], [44.8675, 41.7348, 4.4], [44.8705, 41.7330, 4.0],
+      [44.8745, 41.7310, 2.6], [44.8780, 41.7285, 2.3],
+      // Smaller SE Sea — Samgori Basin (Fish Deeper Img 1 — full basin 1.3-7.3m!)
+      [44.8812, 41.7250, 4.6], [44.8820, 41.7248, 5.3], [44.8828, 41.7248, 5.0],
+      [44.8842, 41.7248, 2.0], [44.8865, 41.7238, 2.3], [44.8872, 41.7235, 4.0],
+      [44.8852, 41.7228, 6.3], [44.8864, 41.7226, 7.0], [44.8888, 41.7222, 4.3],
+      [44.8882, 41.7216, 4.6], [44.8895, 41.7218, 6.0], [44.8906, 41.7214, 5.0],
+      [44.8808, 41.7228, 1.3], [44.8814, 41.7216, 3.0], [44.8826, 41.7208, 5.0],
+      [44.8838, 41.7214, 7.3], [44.8828, 41.7192, 3.3], [44.8920, 41.7192, 3.0],
+      [44.8925, 41.7162, 1.3], [44.8906, 41.7154, 3.6]
     ],
     // Multi-point weather sampling coordinates around & over Tbilisi Sea
     weatherStations: [

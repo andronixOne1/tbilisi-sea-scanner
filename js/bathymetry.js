@@ -131,8 +131,10 @@
         const southBluffBias = Math.max(0, sh.ny * 0.75 - sh.nx * 0.45);
         const northShelfBias = Math.max(0, -sh.ny * 0.65 + sh.nx * 0.35);
 
+        const [, cellLatInit] = toLonLat(px, py);
+        const isSmallSea = cellLatInit <= 41.7262 && px > 1800;
         const slopeMult = 1.0 + southBluffBias * 0.85 - northShelfBias * 0.32;
-        const maxBasinCap = 19.5 + axisNW * 18.0; // SE Samgori shallower (~20m), NW deeper (~38m+trench)
+        const maxBasinCap = isSmallSea ? 6.8 : (18.5 + axisNW * 19.0); // Small SE sea 1.3-7.3m (Deeper); NW ~34m
 
         // Smooth asymptotic depth curve from shore distance
         let baseDepth = maxBasinCap * (1 - Math.exp(-(dShore * slopeMult) / (310 - axisNW * 45)));
@@ -164,15 +166,15 @@
           }
         }
 
-        // Subtle old submerged river channel meandering through the center
+        // Subtle old submerged river channel meandering through the main Great Basin
         const channelOffset = 180 * Math.sin(px * 0.0014 + py * 0.0011);
         const riverLineDist = Math.abs((px * 0.68 + py * 0.73) - channelOffset);
-        const channelExtra = 2.8 * Math.exp(-Math.pow(riverLineDist / 260, 2)) * Math.min(1, dShore / 160);
+        const channelExtra = isSmallSea ? 0 : (2.8 * Math.exp(-Math.pow(riverLineDist / 260, 2)) * Math.min(1, dShore / 160));
         modDepth += channelExtra;
 
         // Deterministic micro-relief contours
-        const relief = 0.7 * Math.sin(px * 0.0045) * Math.cos(py * 0.0042);
-        modDepth = Math.max(0.5, Math.min(44.8, modDepth + relief));
+        const relief = (isSmallSea ? 0.3 : 0.7) * Math.sin(px * 0.0045) * Math.cos(py * 0.0042);
+        modDepth = Math.max(0.5, Math.min(isSmallSea ? 7.5 : 44.8, modDepth + relief));
 
         depth[idx] = modDepth;
         inflowWeight[idx] = infScore;

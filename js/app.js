@@ -1,0 +1,520 @@
+// Main application controller for Tbilisi Sea Scanner
+(function () {
+  const bath = window.TbilisiBathymetry.createBathymetryGrid(window.TBILISI_DATA);
+  const canvas = document.getElementById('chartCanvas');
+  const mapStage = document.getElementById('mapStage');
+  const renderer = window.TbilisiRenderer.createMapRenderer(canvas, bath);
+
+  const state = {
+    speciesId: 'large_pike',
+    weatherData: window.TbilisiWeather.generateFallbackWeather(new Date()),
+    timeOffsetHours: 0,
+    overrides: {
+      windSpeed: null,
+      windDir: null,
+      forcedSurfTemp: null,
+      lightOverride: 'auto'
+    },
+    limno: null,
+    cloudResult: null,
+    selectedAreaRank: null,
+    hoverSample: null,
+    clickedCoords: null,
+    clickedSpot: null,
+    animPhase: 0,
+    layers: {
+      clouds: true,
+      weeds: true,
+      contours: true,
+      bathymetry: true,
+      wind: true,
+      labels: true
+    }
+  };
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = mapStage.getBoundingClientRect();
+    canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(300, Math.floor(rect.height * dpr));
+  }
+
+  function buildCloudRampCSS(stops) {
+    const cssStops = stops.map(([pos, [r, g, b, a]]) => {
+      const alpha = Math.max(0.08, a / 255).toFixed(2);
+      return `rgba(${r},${g},${b},${alpha}) ${Math.round(pos * 100)}%`;
+    });
+    return `linear-gradient(90deg, ${cssStops.join(', ')})`;
+  }
+
+  function recomputeModel() {
+    const baseIdx = state.weatherData.currentIndex ?? (state.weatherData.hourly.time.length - 48);
+    const targetIdx = Math.max(24, Math.min(state.weatherData.hourly.time.length - 1, baseIdx + state.timeOffsetHours));
+
+    const ov = {};
+    if (state.overrides.windSpeed !== null) ov.windSpeed = state.overrides.windSpeed;
+    if (state.overrides.windDir !== null) ov.windDir = state.overrides.windDir;
+    if (state.overrides.forcedSurfTemp !== null) ov.forcedSurfTemp = state.overrides.forcedSurfTemp;
+
+    state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov);
+    state.cloudResult = window.TbilisiEcology.evaluateSpeciesCloudField(
+      bath,
+      state.limno,
+      state.speciesId,
+      { lightOverride: state.overrides.lightOverride }
+    );
+    if (state.clickedCoords) {
+      state.clickedSpot = window.TbilisiEcology.analyzeClickedSpot(
+        bath,
+        state.limno,
+        state.cloudResult,
+        state.clickedCoords.mx,
+        state.clickedCoords.my
+      );
+    } else {
+      state.clickedSpot = null;
+    }
+    renderer.updateCloudTexture(state.cloudResult);
+    updateUI();
+  }
+
+  function renderClickedSpotCard() {
+    const card = document.getElementById('clickedSpotCard');
+    const body = document.getElementById('clickedSpotBody');
+    const clearBtn = document.getElementById('btnClearSpot');
+    const sp = state.clickedSpot;
+
+    if (!sp) {
+      card.classList.remove('active');
+      clearBtn.style.display = 'none';
+      body.className = 'spot-empty';
+      body.textContent = 'Click anywhere on Tbilisi Sea to analyze local bottom depth, thermocline tilt, cold wind currents, and the exact depth band to fish.';
+      return;
+    }
+
+    card.classList.add('active');
+    clearBtn.style.display = 'inline-block';
+    body.className = '';
+
+    const leftPct = Math.max(0, Math.min(96, (sp.recMinZ / Math.max(1, sp.bottomDepth)) * 100));
+    const widthPct = Math.max(4, Math.min(100 - leftPct, ((sp.recMaxZ - sp.recMinZ) / Math.max(1, sp.bottomDepth)) * 100));
+    const thermoPct = sp.localThermocline !== null
+      ? Math.max(2, Math.min(98, (sp.localThermocline / Math.max(1, sp.bottomDepth)) * 100))
+      : null;
+
+    body.innerHTML = `
+      <div class="spot-headline">
+        <div>
+          <div class="spot-loc">${sp.spotLabel} (${sp.lat.toFixed(4)}°N, ${sp.lon.toFixed(4)}°E)</div>
+          <div style="font-size:10.5px;color:#94a3b8">${sp.positioning}</div>
+        </div>
+        <div class="spot-depth-hero">${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)} m</div>
+      </div>
+
+      <div class="spot-subgrid">
+        <div class="kpi">
+          <div class="kpi-label">Bottom / Shore</div>
+          <div class="kpi-val" style="font-size:12.5px">${sp.bottomDepth}m</div>
+          <div class="kpi-sub">${sp.shoreDistM}m off shore</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Temp @ Target</div>
+          <div class="kpi-val" style="font-size:12.5px">${sp.targetTemp}°C</div>
+          <div class="kpi-sub">DO ${sp.targetDO} mg/L</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Thermocline</div>
+          <div class="kpi-val" style="font-size:12.5px">${sp.localThermocline !== null ? sp.localThermocline + 'm' : 'Mixed'}</div>
+          <div class="kpi-sub">Cloud ${sp.concPct}%</div>
+        </div>
+      </div>
+
+      <div class="spot-col-bar" title="0m surface to ${sp.bottomDepth}m bottom">
+        <div class="spot-col-band" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
+        ${thermoPct !== null ? `<div class="spot-col-thermo" style="left:${thermoPct.toFixed(1)}%" title="Local Thermocline ${sp.localThermocline}m"></div>` : ''}
+      </div>
+      <div class="spot-col-labels">
+        <span>0m Surf (${sp.surfTemp}°C)</span>
+        <span>Fish Band: ${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)}m</span>
+        <span>${sp.bottomDepth}m Btm</span>
+      </div>
+
+      <div class="spot-current-box">
+        <strong>${sp.currentEffectLabel}:</strong> ${sp.currentNarrative}
+      </div>
+      <div class="spot-advice"><strong>Rig &amp; Depth Advice:</strong> ${sp.depthAdvice}</div>
+    `;
+  }
+
+  function updateUI() {
+    const limno = state.limno;
+    const res = state.cloudResult;
+    if (!limno || !res) return;
+
+    // Legend ramp
+    document.getElementById('legendSpeciesTitle').textContent = `${res.meta.name} Concentration Clouds`;
+    document.getElementById('cloudRampBar').style.background = buildCloudRampCSS(res.meta.cloudColorStops);
+
+    // Wind Pill (arrow points in direction wind is blowing TOWARD)
+    const pushDeg = (limno.liveWindDir + 180) % 360;
+    const arrowEl = document.getElementById('windArrowIcon');
+    arrowEl.textContent = '↑';
+    arrowEl.style.transform = `rotate(${pushDeg}deg)`;
+    document.getElementById('windPillMain').textContent = `${limno.liveWindSpeed} km/h from ${limno.liveWindCardinal} (${limno.liveWindDir}°)`;
+    document.getElementById('windPillSub').textContent = `72h Mixing Power: ${limno.wind72RMS} km/h · Prevailing ${limno.prevailingWindCardinal}`;
+
+    // KPI Cards
+    document.getElementById('kpiWaterTemp').textContent = `${limno.estSurfTemp.toFixed(1)}°C`;
+    document.getElementById('kpiDeepTemp').textContent = `Deep: ${limno.estDeepTemp.toFixed(1)}°C`;
+    document.getElementById('kpiAirTemp').textContent = `${limno.curAirTemp.toFixed(1)}°C`;
+    document.getElementById('kpiCloud').textContent = `Cloud: ${limno.liveCloud}%`;
+    document.getElementById('kpiPressure').textContent = `${Math.round(limno.livePressure)} hPa`;
+
+    const dp = limno.pressureDelta12h;
+    const trendWord = dp < -1.0 ? 'Falling' : dp > 1.0 ? 'Rising' : 'Steady';
+    document.getElementById('kpiPressureTrend').textContent = `12h: ${dp > 0 ? '+' : ''}${dp} (${trendWord})`;
+
+    // Regime Badge
+    const regimeBadge = document.getElementById('regimeBadge');
+    regimeBadge.textContent = limno.regimeLabel;
+    regimeBadge.className = limno.regime === 'summer_stratified' ? 'badge warn' : 'badge';
+
+    document.getElementById('targetDepthBadge').textContent = res.targetDepthLabel;
+    document.getElementById('speciesDriverBox').innerHTML = `<strong>${res.meta.name} (${res.meta.sizeTag}):</strong> ${res.keyDriverNote}`;
+
+    // Multi-point station strip around Tbilisi Sea
+    const strip = document.getElementById('stationStrip');
+    if (state.weatherData.stations && state.weatherData.stations.length > 0) {
+      strip.innerHTML = state.weatherData.stations.map((st) => `
+        <div class="station-chip">
+          <strong>${st.name}</strong>
+          ${st.temperature_2m?.toFixed(1) ?? '--'}°C · ${st.wind_speed_10m?.toFixed(0) ?? '--'} km/h ${window.TbilisiWeather.degToCardinal(st.wind_direction_10m ?? 0)}
+        </div>
+      `).join('');
+      strip.style.display = 'grid';
+    } else {
+      strip.style.display = 'none';
+    }
+
+    // Scrub timeline label
+    const scrubBadge = document.getElementById('scrubTimeBadge');
+    const scrubLabel = document.getElementById('scrubLabel');
+    const hasManualOverride = state.overrides.forcedSurfTemp !== null || state.overrides.windSpeed !== null || state.overrides.windDir !== null;
+    if (hasManualOverride) {
+      scrubBadge.textContent = 'SIMULATED';
+      scrubBadge.className = 'badge warn';
+      scrubLabel.textContent = 'Custom Override Active';
+    } else if (state.timeOffsetHours === 0) {
+      scrubBadge.textContent = state.weatherData.isLive ? 'LIVE' : 'BASELINE';
+      scrubBadge.className = 'badge';
+      scrubLabel.textContent = `Live (${limno.targetTimeIso.replace('T', ' ')})`;
+    } else {
+      const sign = state.timeOffsetHours > 0 ? '+' : '';
+      scrubBadge.textContent = `${sign}${state.timeOffsetHours}h`;
+      scrubBadge.className = 'badge warn';
+      scrubLabel.textContent = `${sign}${state.timeOffsetHours}h (${limno.targetTimeIso.replace('T', ' ')})`;
+    }
+
+    // Render 30-day & Water Column Charts
+    renderClickedSpotCard();
+    window.TbilisiRenderer.renderWeatherHistoryChart(document.getElementById('historyChart'), limno.dailyHistory);
+    window.TbilisiRenderer.renderWaterColumnChart(document.getElementById('columnChart'), limno);
+
+    // Render Live Fishing Area Suggestions
+    const listEl = document.getElementById('suggestionsList');
+    document.getElementById('suggestionsCount').textContent = `${res.suggestions.length} Cloud Zones`;
+    listEl.innerHTML = res.suggestions.map((area) => `
+      <div class="area-card ${state.selectedAreaRank === area.rank ? 'selected' : ''}" data-rank="${area.rank}">
+        <div class="area-top">
+          <div class="area-name">Zone ${area.rank}: ${area.name}</div>
+          <div class="area-conc">${area.concentrationPct}% Conc.</div>
+        </div>
+        <div class="area-meta">
+          <span>Depth ${area.depthRange}</span>
+          <span>${area.shoreDistM}m off shore</span>
+          <span>${area.windTag}</span>
+        </div>
+        <div class="area-reason"><strong>Why:</strong> ${area.reason}.</div>
+        <div class="area-tactic"><strong>Tactic:</strong> ${area.tactic}</div>
+      </div>
+    `).join('');
+
+    listEl.querySelectorAll('.area-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const rank = Number(card.dataset.rank);
+        const area = res.suggestions.find((s) => s.rank === rank);
+        if (!area) return;
+        state.selectedAreaRank = state.selectedAreaRank === rank ? null : rank;
+        if (state.selectedAreaRank !== null) {
+          renderer.view.cx = area.mx;
+          renderer.view.cy = area.my;
+          renderer.view.zoom = Math.max(renderer.view.zoom, renderer.view.fitZoom * 1.9);
+        }
+        updateUI();
+      });
+    });
+  }
+
+  async function syncLiveWeather() {
+    const pill = document.getElementById('weatherStatusPill');
+    const txt = document.getElementById('weatherStatusText');
+    pill.classList.remove('offline');
+    txt.textContent = 'Syncing Open-Meteo...';
+
+    try {
+      const liveData = await window.TbilisiWeather.fetchLiveWeather();
+      state.weatherData = liveData;
+      pill.classList.remove('offline');
+      const hhmm = liveData.current?.time?.slice(11, 16) || 'Live';
+      txt.textContent = `Open-Meteo Live (${hhmm})`;
+      recomputeModel();
+    } catch (err) {
+      console.warn('Weather sync fallback:', err);
+      pill.classList.add('offline');
+      txt.textContent = 'Offline Climatology';
+      recomputeModel();
+    }
+  }
+
+  // Species tabs
+  document.querySelectorAll('#speciesTabs .species-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#speciesTabs .species-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.speciesId = btn.dataset.species;
+      state.selectedAreaRank = null;
+      recomputeModel();
+    });
+  });
+
+  // Layer toggles
+  const layerMap = {
+    chkClouds: 'clouds',
+    chkWeeds: 'weeds',
+    chkContours: 'contours',
+    chkBathy: 'bathymetry',
+    chkWind: 'wind',
+    chkLabels: 'labels'
+  };
+  Object.entries(layerMap).forEach(([id, key]) => {
+    document.getElementById(id).addEventListener('change', (e) => {
+      state.layers[key] = e.target.checked;
+    });
+  });
+
+  // Zoom controls
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    renderer.view.zoom = Math.min(renderer.view.fitZoom * 8, renderer.view.zoom * 1.35);
+  });
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    renderer.view.zoom = Math.max(renderer.view.fitZoom * 0.7, renderer.view.zoom / 1.35);
+  });
+  document.getElementById('btnZoomFit').addEventListener('click', () => {
+    state.selectedAreaRank = null;
+    renderer.fitToCanvas();
+    updateUI();
+  });
+
+  // Pan & Wheel Zoom + Sonar Cursor Probe
+  let isDragging = false;
+  let dragStart = null;
+  let viewStart = null;
+
+  canvas.addEventListener('mousedown', (e) => {
+    isDragging = true;
+    dragStart = { x: e.clientX, y: e.clientY };
+    viewStart = { cx: renderer.view.cx, cy: renderer.view.cy };
+    canvas.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (isDragging && dragStart && e.target === canvas) {
+      const moveDist = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
+      if (moveDist < 5) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const [mx, my] = renderer.screenToWorld(sx, sy);
+        const spot = window.TbilisiEcology.analyzeClickedSpot(bath, state.limno, state.cloudResult, mx, my);
+        if (spot) {
+          state.clickedCoords = { mx, my };
+          state.clickedSpot = spot;
+          renderClickedSpotCard();
+        }
+      }
+    }
+    isDragging = false;
+    canvas.style.cursor = 'crosshair';
+  });
+
+  document.getElementById('btnClearSpot').addEventListener('click', () => {
+    state.clickedCoords = null;
+    state.clickedSpot = null;
+    renderClickedSpotCard();
+  });
+
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (isDragging && dragStart) {
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      renderer.view.cx = viewStart.cx - dx / renderer.view.zoom;
+      renderer.view.cy = viewStart.cy + dy / renderer.view.zoom;
+      return;
+    }
+
+    const [mx, my] = renderer.screenToWorld(sx, sy);
+    const sample = bath.sampleAtMeters(mx, my);
+    if (!sample) {
+      state.hoverSample = null;
+      document.getElementById('snCoords').textContent = 'Land / Shoreline';
+      document.getElementById('snDepth').textContent = '--';
+      document.getElementById('snShore').textContent = '--';
+      document.getElementById('snTempDo').textContent = '--';
+      document.getElementById('snConc').textContent = '--';
+      document.getElementById('snStructure').textContent = 'Hover over water for sonar telemetry';
+      return;
+    }
+
+    state.hoverSample = { ...sample, mx, my };
+    const col = state.limno.getColumnAt(sample.depth, sample.inflowWeight, sample.nwCoolingWeight);
+    const conc = Math.round((state.cloudResult?.cloudField[sample.idx] || 0) * 100);
+
+    document.getElementById('snCoords').textContent = `${sample.lat.toFixed(4)}°N, ${sample.lon.toFixed(4)}°E`;
+    document.getElementById('snDepth').textContent = `${sample.depth.toFixed(1)} m`;
+    document.getElementById('snShore').textContent = `${Math.round(sample.shoreDist)} m`;
+    document.getElementById('snTempDo').textContent = `${col.temp.toFixed(1)}°C · ${col.do.toFixed(1)} mg/L`;
+    document.getElementById('snConc').textContent = `${conc}%`;
+
+    let structure = 'Open Pelagic Basin';
+    if (sample.inflowWeight > 0.35) structure = 'Oxygenated River Inflow Plume';
+    else if (sample.weedDensity > 0.35) structure = '15–50m Perimeter Weed Belt';
+    else if (sample.weedEdgeScore > 0.55) structure = '40–50m Outside Weed Edge';
+    else if (sample.shoreDist >= 52 && sample.shoreDist <= 82) structure = 'Clean Outside-Weed Corridor';
+    else if (sample.depth > 30) structure = 'Great Basin Deep Trench';
+    else if (sample.slope > 0.45) structure = 'Steep Contour Drop-Off';
+    else if (sample.hardBottom > 0.6) structure = 'Hard Gravel / Rock Structure';
+    document.getElementById('snStructure').textContent = structure;
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    state.hoverSample = null;
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const [wxBefore, wyBefore] = renderer.screenToWorld(sx, sy);
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    renderer.view.zoom = Math.max(renderer.view.fitZoom * 0.7, Math.min(renderer.view.fitZoom * 9, renderer.view.zoom * factor));
+    const [wxAfter, wyAfter] = renderer.screenToWorld(sx, sy);
+    renderer.view.cx += wxBefore - wxAfter;
+    renderer.view.cy += wyBefore - wyAfter;
+  }, { passive: false });
+
+  // Time Scrub & Simulator Controls
+  document.getElementById('timeScrub').addEventListener('input', (e) => {
+    state.timeOffsetHours = Number(e.target.value);
+    recomputeModel();
+  });
+
+  document.getElementById('simWind').addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    state.overrides.windSpeed = val;
+    document.getElementById('simWindVal').textContent = `${val} km/h`;
+    recomputeModel();
+  });
+
+  document.getElementById('simDir').addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    state.overrides.windDir = val;
+    document.getElementById('simDirVal').textContent = `${window.TbilisiWeather.degToCardinal(val)} (${val}°)`;
+    recomputeModel();
+  });
+
+  document.getElementById('simTemp').addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    state.overrides.forcedSurfTemp = val;
+    document.getElementById('simTempVal').textContent = `${val.toFixed(1)}°C`;
+    recomputeModel();
+  });
+
+  document.getElementById('simLight').addEventListener('change', (e) => {
+    state.overrides.lightOverride = e.target.value;
+    recomputeModel();
+  });
+
+  function resetToLive() {
+    state.timeOffsetHours = 0;
+    state.overrides = { windSpeed: null, windDir: null, forcedSurfTemp: null, lightOverride: 'auto' };
+    document.getElementById('timeScrub').value = 0;
+    document.getElementById('simWind').value = Math.round(state.limno?.liveWindSpeed ?? 8);
+    document.getElementById('simWindVal').textContent = 'Auto';
+    document.getElementById('simDir').value = state.limno?.liveWindDir ?? 315;
+    document.getElementById('simDirVal').textContent = 'Auto';
+    document.getElementById('simTemp').value = state.limno?.estSurfTemp ?? 6;
+    document.getElementById('simTempVal').textContent = 'Model';
+    document.getElementById('simLight').value = 'auto';
+    document.querySelectorAll('#seasonPresets .preset-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.preset === 'live');
+    });
+    recomputeModel();
+  }
+
+  document.getElementById('btnResetSim').addEventListener('click', resetToLive);
+  document.getElementById('btnSyncWeather').addEventListener('click', syncLiveWeather);
+
+  document.querySelectorAll('#seasonPresets .preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#seasonPresets .preset-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      const p = btn.dataset.preset;
+      if (p === 'live') {
+        resetToLive();
+        return;
+      }
+      const presetTemps = { spring: 14.0, summer: 25.0, autumn: 13.0 };
+      const t = presetTemps[p];
+      state.overrides.forcedSurfTemp = t;
+      document.getElementById('simTemp').value = t;
+      document.getElementById('simTempVal').textContent = `${t.toFixed(1)}°C`;
+      recomputeModel();
+    });
+  });
+
+  // Animation loop for smooth wind drift streamlines & cloud highlight pulse
+  let lastTs = 0;
+  function animate(ts) {
+    const dt = (ts - lastTs) / 1000 || 0.016;
+    lastTs = ts;
+    state.animPhase += Math.min(0.05, dt);
+    renderer.render({
+      layers: state.layers,
+      cloudResult: state.cloudResult,
+      limno: state.limno,
+      hoverSample: state.hoverSample,
+      clickedSpot: state.clickedSpot,
+      selectedAreaRank: state.selectedAreaRank,
+      animPhase: state.animPhase
+    });
+    requestAnimationFrame(animate);
+  }
+
+  window.addEventListener('resize', () => {
+    resizeCanvas();
+    updateUI();
+  });
+
+  // Boot
+  resizeCanvas();
+  renderer.fitToCanvas();
+  recomputeModel();
+  syncLiveWeather();
+  setInterval(syncLiveWeather, 15 * 60 * 1000); // auto-update every 15 min
+  requestAnimationFrame(animate);
+})();

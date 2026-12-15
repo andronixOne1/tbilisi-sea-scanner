@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">TS</div>
+        <div>
+          <div class="brand-title">Tbilisi Sea Scanner · C-MAP Genesis Habitat Mapper</div>
+          <div class="brand-sub">41.742°N 44.855°E · 30-Day Weather & Wind Limnology · 15–50m Weed Belt</div>
+        </div>
+      </div>
+
+      <div class="species-tabs" id="speciesTabs">
+        <button class="species-btn active" data-species="large_pike" style="--species-accent:#f97316">
+          <span class="species-dot"></span> Large Pike <span class="species-size">75+ cm</span>
+        </button>
+        <button class="species-btn" data-species="small_pike" style="--species-accent:#34d399">
+          <span class="species-dot"></span> Small/Med Pike <span class="species-size">45–65 cm</span>
+        </button>
+        <button class="species-btn" data-species="perch" style="--species-accent:#a855f7">
+          <span class="species-dot"></span> Perch <span class="species-size">20–40 cm</span>
+        </button>
+        <button class="species-btn" data-species="zander" style="--species-accent:#38bdf8">
+          <span class="species-dot"></span> Zander <span class="species-size">45–85 cm</span>
+        </button>
+      </div>
+
+      <div class="weather-controls">
+        <div class="status-pill" id="weatherStatusPill">
+          <span class="status-dot"></span>
+          <span id="weatherStatusText">Syncing Live Weather...</span>
+        </div>
+        <button class="btn-ghost" id="btnSyncWeather" title="Fetch latest Open-Meteo 30d history & live conditions">Sync Now</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <main class="map-stage" id="mapStage">
+        <canvas id="chartCanvas"></canvas>
+
+        <!-- Cloud & Bathymetry Legend -->
+        <div class="hud-box hud-legend">
+          <div class="hud-title" id="legendSpeciesTitle">Large Pike Concentration Clouds</div>
+          <div class="cloud-ramp" id="cloudRampBar"></div>
+          <div class="ramp-labels">
+            <span>Low (Sparse)</span>
+            <span>Medium</span>
+            <span>Peak Core</span>
+          </div>
+          <div class="legend-swatches">
+            <div class="swatch-item">
+              <span class="swatch-box" style="background:rgba(132,204,22,0.8)"></span>
+              <span>15–50m Weed Edge</span>
+            </div>
+            <div class="swatch-item">
+              <span class="swatch-box" style="background:#0f5496"></span>
+              <span>Depth 0–45m</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Wind Pill -->
+        <div class="hud-box hud-wind-pill" id="windPill">
+          <div class="wind-arrow-badge" id="windArrowIcon">↓</div>
+          <div>
+            <div style="font-size:11px;font-weight:700" id="windPillMain">-- km/h --</div>
+            <div style="font-size:9.5px;color:#94a3b8" id="windPillSub">72h Mix: -- km/h</div>
+          </div>
+        </div>
+
+        <!-- Layer Toggles & Zoom -->
+        <div class="hud-box hud-layers">
+          <div class="hud-title">Chart Layers</div>
+          <label class="layer-toggle"><input type="checkbox" id="chkClouds" checked /> Concentration Clouds</label>
+          <label class="layer-toggle"><input type="checkbox" id="chkWeeds" checked /> 15–50m Weed Belt</label>
+          <label class="layer-toggle"><input type="checkbox" id="chkContours" checked /> Depth Contours</label>
+          <label class="layer-toggle"><input type="checkbox" id="chkBathy" checked /> C-MAP Depth Shading</label>
+          <label class="layer-toggle"><input type="checkbox" id="chkWind" checked /> Wind Drift Arrows</label>
+          <label class="layer-toggle"><input type="checkbox" id="chkLabels" checked /> Zone & Peak Labels</label>
+          <div class="zoom-bar">
+            <button id="btnZoomIn" title="Zoom In">+</button>
+            <button id="btnZoomOut" title="Zoom Out">−</button>
+            <button id="btnZoomFit" title="Fit Tbilisi Sea">Fit</button>
+          </div>
+        </div>
+
+        <!-- Live Sonar Cursor Readout -->
+        <div class="hud-box hud-sonar" id="sonarBox">
+          <div class="hud-title">Sonar Cursor Probe</div>
+          <div class="sonar-grid">
+            <span class="sonar-k">Position</span><span class="sonar-v" id="snCoords">Hover lake...</span>
+            <span class="sonar-k">Depth</span><span class="sonar-v" id="snDepth">--</span>
+            <span class="sonar-k">Shore Dist</span><span class="sonar-v" id="snShore">--</span>
+            <span class="sonar-k">Temp / DO</span><span class="sonar-v" id="snTempDo">--</span>
+            <span class="sonar-k">Cloud Conc.</span><span class="sonar-v" id="snConc">--</span>
+          </div>
+          <div class="sonar-zone" id="snStructure">Click any water spot for fish depth &amp; current advice</div>
+        </div>
+      </main>
+
+      <aside class="sidebar">
+        <!-- Clicked Spot Depth, Thermocline & Cold Wind-Current Suggestion -->
+        <section class="panel-card spot-card" id="clickedSpotCard">
+          <div class="panel-head">
+            <span class="panel-title">Spot Depth &amp; Wind-Current Advice</span>
+            <button class="btn-ghost" id="btnClearSpot" style="padding:2px 8px;font-size:10px;display:none">Clear</button>
+          </div>
+          <div id="clickedSpotBody" class="spot-empty">
+            Click anywhere on Tbilisi Sea to analyze local bottom depth, thermocline tilt, cold wind currents, and the exact depth band to fish.
+          </div>
+        </section>
+
+        <!-- Live Weather & Estimated Water Temperature -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Live Weather & Water Temp</span>
+            <span class="badge" id="regimeBadge">--</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="kpi-label">Est. Water Surf</div>
+              <div class="kpi-val" id="kpiWaterTemp">--°C</div>
+              <div class="kpi-sub" id="kpiDeepTemp">Deep: --°C</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Air / Cloud</div>
+              <div class="kpi-val" id="kpiAirTemp">--°C</div>
+              <div class="kpi-sub" id="kpiCloud">Cloud: --%</div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-label">Pressure</div>
+              <div class="kpi-val" id="kpiPressure">--</div>
+              <div class="kpi-sub" id="kpiPressureTrend">12h: --</div>
+            </div>
+          </div>
+
+          <div class="station-strip" id="stationStrip"></div>
+
+          <div class="species-driver-box" id="speciesDriverBox">
+            Loading species telemetry model...
+          </div>
+        </section>
+
+        <!-- 30-Day Weather History & Water Inertia Sparkline -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">30-Day Weather & Water Model</span>
+            <span class="badge" id="scrubTimeBadge">LIVE</span>
+          </div>
+          <canvas id="historyChart" class="chart-canvas"></canvas>
+          <div class="scrub-row">
+            <div class="scrub-head">
+              <span>History / Forecast Timeline</span>
+              <span id="scrubLabel">Live Now</span>
+            </div>
+            <input type="range" id="timeScrub" min="-72" max="48" value="0" step="1" />
+          </div>
+        </section>
+
+        <!-- Vertical Oxythermal Column Profile -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Water Column (Oxythermal Profile)</span>
+            <span class="badge" id="targetDepthBadge">--</span>
+          </div>
+          <canvas id="columnChart" class="column-canvas"></canvas>
+        </section>
+
+        <!-- Live Fishing Area Suggestions -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Live Fishing Area Suggestions</span>
+            <span class="badge" id="suggestionsCount">Top Zones</span>
+          </div>
+          <div class="suggestions-list" id="suggestionsList"></div>
+        </section>
+
+        <!-- What-If Seasonal / Wind Simulator -->
+        <section class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">Weather & Season Simulator</span>
+            <button class="btn-ghost" id="btnResetSim" style="padding:2px 8px;font-size:10px">Reset Live</button>
+          </div>
+          <div class="preset-row" id="seasonPresets">
+            <button class="preset-btn active" data-preset="live">Live Weather</button>
+            <button class="preset-btn" data-preset="spring">Spring (14°C)</button>
+            <button class="preset-btn" data-preset="summer">Summer Squeeze (25°C)</button>
+            <button class="preset-btn" data-preset="autumn">Autumn Turnover (13°C)</button>
+          </div>
+          <div class="sim-grid">
+            <div class="sim-field">
+              <label><span>Wind Speed</span><span id="simWindVal">Auto</span></label>
+              <input type="range" id="simWind" min="0" max="45" value="0" />
+            </div>
+            <div class="sim-field">
+              <label><span>Wind Dir</span><span id="simDirVal">Auto</span></label>
+              <input type="range" id="simDir" min="0" max="355" step="5" value="315" />
+            </div>
+            <div class="sim-field">
+              <label><span>Water Surf Override</span><span id="simTempVal">Model</span></label>
+              <input type="range" id="simTemp" min="3.5" max="28" step="0.5" value="6" />
+            </div>
+            <div class="sim-field">
+              <label><span>Light Window</span></label>
+              <select id="simLight" class="sim-select">
+                <option value="auto">Auto (Local Time + Cloud)</option>
+                <option value="lowlight">Dawn / Dusk (Low Light)</option>
+                <option value="overcast">Overcast Day</option>
+                <option value="bright">Bright Midday Sun</option>
+              </select>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script src="js/tbilisi_data.js"></script>
+  <script src="js/bathymetry.js"></script>
+  <script src="js/weather.js"></script>
+  <script src="js/ecology.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

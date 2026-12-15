@@ -1,0 +1,768 @@
+// C-MAP Genesis Bathymetry, Variable-Opacity Concentration Clouds, Contours, Wind Vectors & Telemetry Charts
+(function (global) {
+  function lerpColorStops(stops, t) {
+    if (t <= stops[0][0]) return stops[0][1];
+    const last = stops[stops.length - 1];
+    if (t >= last[0]) return last[1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [t0, c0] = stops[i];
+      const [t1, c1] = stops[i + 1];
+      if (t >= t0 && t <= t1) {
+        const f = (t - t0) / (t1 - t0);
+        return [
+          Math.round(c0[0] + (c1[0] - c0[0]) * f),
+          Math.round(c0[1] + (c1[1] - c0[1]) * f),
+          Math.round(c0[2] + (c1[2] - c0[2]) * f),
+          Math.round(c0[3] + (c1[3] - c0[3]) * f)
+        ];
+      }
+    }
+    return last[1];
+  }
+
+  // Lowrance C-MAP Genesis depth palette
+  const BATHY_STOPS = [
+    [0.0, [48, 178, 172, 255]],   // 0-1.5m shoal teal-sand
+    [3.0, [24, 155, 194, 255]],   // 3m shallow cyan
+    [7.0, [18, 118, 178, 255]],   // 7m shelf blue
+    [13.0, [15, 84, 150, 255]],   // 13m mid-slope
+    [21.0, [13, 55, 118, 255]],   // 21m basin blue
+    [32.0, [10, 34, 82, 255]],    // 32m deep trench
+    [45.0, [6, 20, 54, 255]]      // 45m abyssal
+  ];
+
+  // Marching Squares contour extraction for clean vector isobaths
+  function extractContours(field, inside, cols, rows, levels, x0, y1, cellW, cellH) {
+    const result = {};
+    for (const lv of levels) result[lv] = [];
+
+    for (const level of levels) {
+      const segs = result[level];
+      for (let r = 0; r < rows - 1; r++) {
+        for (let c = 0; c < cols - 1; c++) {
+          const i0 = r * cols + c;
+          const i1 = i0 + 1;
+          const i2 = (r + 1) * cols + c + 1;
+          const i3 = (r + 1) * cols + c;
+          if (!inside[i0] && !inside[i1] && !inside[i2] && !inside[i3]) continue;
+
+          const v0 = inside[i0] ? field[i0] : 0;
+          const v1 = inside[i1] ? field[i1] : 0;
+          const v2 = inside[i2] ? field[i2] : 0;
+          const v3 = inside[i3] ? field[i3] : 0;
+
+          let mask = 0;
+          if (v0 >= level) mask |= 8;
+          if (v1 >= level) mask |= 4;
+          if (v2 >= level) mask |= 2;
+          if (v3 >= level) mask |= 1;
+          if (mask === 0 || mask === 15) continue;
+
+          const px0 = x0 + (c + 0.5) * cellW;
+          const py0 = y1 - (r + 0.5) * cellH;
+          const px1 = px0 + cellW;
+          const py1 = py0 - cellH;
+
+          const interp = (a, b, va, vb) => {
+            const d = vb - va;
+            if (Math.abs(d) < 1e-6) return 0.5 * (a + b);
+            return a + ((level - va) / d) * (b - a);
+          };
+
+          const top = [interp(px0, px1, v0, v1), py0];
+          const right = [px1, interp(py0, py1, v1, v2)];
+          const bottom = [interp(px0, px1, v3, v2), py1];
+          const left = [px0, interp(py0, py1, v0, v3)];
+
+          switch (mask) {
+            case 1: case 14: segs.push([left, bottom]); break;
+            case 2: case 13: segs.push([bottom, right]); break;
+            case 3: case 12: segs.push([left, right]); break;
+            case 4: case 11: segs.push([top, right]); break;
+            case 5: segs.push([left, top], [bottom, right]); break;
+            case 6: case 9: segs.push([top, bottom]); break;
+            case 7: case 8: segs.push([left, top]); break;
+            case 10: segs.push([top, right], [left, bottom]); break;
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  function createMapRenderer(canvas, bath) {
+    const ctx = canvas.getContext('2d');
+    const contourLevels = [2, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40];
+    const contours = extractContours(
+      bath.depth, bath.inside, bath.cols, bath.rows,
+      contourLevels, bath.x0, bath.y1, bath.cellW, bath.cellH
+    );
+
+    // Build offscreen bathymetry raster canvas
+    const bathyCanvas = document.createElement('canvas');
+    bathyCanvas.width = bath.cols;
+    bathyCanvas.height = bath.rows;
+    const bCtx = bathyCanvas.getContext('2d');
+    const bImg = bCtx.createImageData(bath.cols, bath.rows);
+
+    // Build offscreen 15-50m perimeter weed belt raster canvas
+    const weedCanvas = document.createElement('canvas');
+    weedCanvas.width = bath.cols;
+    weedCanvas.height = bath.rows;
+    const wCtx = weedCanvas.getContext('2d');
+    const wImg = wCtx.createImageData(bath.cols, bath.rows);
+
+    for (let i = 0; i < bath.cols * bath.rows; i++) {
+      const off = i * 4;
+      if (!bath.inside[i]) {
+        bImg.data[off + 3] = 0;
+        wImg.data[off + 3] = 0;
+        continue;
+      }
+      const [r, g, b, a] = lerpColorStops(BATHY_STOPS, bath.depth[i]);
+      bImg.data[off] = r;
+      bImg.data[off + 1] = g;
+      bImg.data[off + 2] = b;
+      bImg.data[off + 3] = a;
+
+      const wd = bath.weedDensity[i];
+      const we = bath.weedEdgeScore[i];
+      if (wd > 0.05 || we > 0.25) {
+        // Emerald-olive vegetative belt + bright chartreuse highlight on 40-50m outside edge
+        const isEdge = we > 0.55;
+        wImg.data[off] = isEdge ? 132 : 34;
+        wImg.data[off + 1] = isEdge ? 204 : 165;
+        wImg.data[off + 2] = isEdge ? 22 : 95;
+        wImg.data[off + 3] = Math.min(200, Math.round((wd * 0.55 + we * 0.35) * 185));
+      }
+    }
+    bCtx.putImageData(bImg, 0, 0);
+    wCtx.putImageData(wImg, 0, 0);
+
+    // Offscreen variable-opacity concentration cloud canvas (updated whenever species/weather changes)
+    const cloudCanvas = document.createElement('canvas');
+    cloudCanvas.width = bath.cols;
+    cloudCanvas.height = bath.rows;
+    const cCtx = cloudCanvas.getContext('2d');
+
+    // View camera state (center mx, my and zoom pixels-per-meter)
+    const view = {
+      cx: 0,
+      cy: 0,
+      zoom: 0.12,
+      fitZoom: 0.12
+    };
+
+    function fitToCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      const worldW = bath.x1 - bath.x0;
+      const worldH = bath.y1 - bath.y0;
+      view.fitZoom = Math.min((w * 0.82) / worldW, (h * 0.78) / worldH);
+      view.zoom = view.fitZoom;
+      view.cx = (bath.x0 + bath.x1) * 0.5;
+      view.cy = (bath.y0 + bath.y1) * 0.5;
+    }
+
+    function worldToScreen(mx, my) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      return [
+        w * 0.5 + (mx - view.cx) * view.zoom,
+        h * 0.5 - (my - view.cy) * view.zoom
+      ];
+    }
+
+    function screenToWorld(sx, sy) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+      return [
+        view.cx + (sx - w * 0.5) / view.zoom,
+        view.cy - (sy - h * 0.5) / view.zoom
+      ];
+    }
+
+    function updateCloudTexture(cloudResult) {
+      const { cloudField, meta } = cloudResult;
+      const img = cCtx.createImageData(bath.cols, bath.rows);
+      for (let i = 0; i < cloudField.length; i++) {
+        const val = cloudField[i];
+        if (!bath.inside[i] || val <= 0.01) continue;
+        const [r, g, b, a] = lerpColorStops(meta.cloudColorStops, val);
+        const off = i * 4;
+        img.data[off] = r;
+        img.data[off + 1] = g;
+        img.data[off + 2] = b;
+        img.data[off + 3] = a;
+      }
+      cCtx.putImageData(img, 0, 0);
+    }
+
+    function clipShorelinePath(context) {
+      context.beginPath();
+      bath.polyM.forEach(([mx, my], idx) => {
+        const [sx, sy] = worldToScreen(mx, my);
+        if (idx === 0) context.moveTo(sx, sy);
+        else context.lineTo(sx, sy);
+      });
+      context.closePath();
+    }
+
+    function render(state) {
+      const {
+        layers,
+        cloudResult,
+        limno,
+        hoverSample,
+        clickedSpot,
+        selectedAreaRank,
+        animPhase
+      } = state;
+
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.width / dpr;
+      const h = canvas.height / dpr;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // 1. Land backdrop (C-MAP Genesis dark slate topographic terrain)
+      ctx.fillStyle = '#0b111c';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle metric lat/lon grid
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+      ctx.lineWidth = 1;
+      const gridStepM = 1000;
+      const startGx = Math.floor(bath.x0 / gridStepM) * gridStepM;
+      for (let gx = startGx; gx <= bath.x1; gx += gridStepM) {
+        const [sx] = worldToScreen(gx, 0);
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, h);
+        ctx.stroke();
+      }
+      const startGy = Math.floor(bath.y0 / gridStepM) * gridStepM;
+      for (let gy = startGy; gy <= bath.y1; gy += gridStepM) {
+        const [, sy] = worldToScreen(0, gy);
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(w, sy);
+        ctx.stroke();
+      }
+
+      // Compute screen bounds of bathymetry grid
+      const [bx0, by0] = worldToScreen(bath.x0, bath.y1);
+      const [bx1, by1] = worldToScreen(bath.x1, bath.y0);
+      const bw = bx1 - bx0;
+      const bh = by1 - by0;
+
+      // 2. Clip inside exact Tbilisi Sea shoreline for water, bathymetry, weeds & clouds
+      ctx.save();
+      clipShorelinePath(ctx);
+      ctx.clip();
+
+      // Base water & C-MAP shaded bathymetry
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (layers.bathymetry) {
+        ctx.drawImage(bathyCanvas, bx0, by0, bw, bh);
+      } else {
+        ctx.fillStyle = '#0c2748';
+        ctx.fillRect(bx0, by0, bw, bh);
+      }
+
+      // 3. 15-50m Perimeter Weed Belt layer
+      if (layers.weeds) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(weedCanvas, bx0, by0, bw, bh);
+        ctx.restore();
+      }
+
+      // 4. Marching Squares Depth Contours
+      if (layers.contours) {
+        for (const level of contourLevels) {
+          const isMajor = level % 10 === 0 || level === 5;
+          ctx.strokeStyle = isMajor ? 'rgba(125, 211, 252, 0.34)' : 'rgba(125, 211, 252, 0.14)';
+          ctx.lineWidth = isMajor ? 1.15 : 0.75;
+          ctx.beginPath();
+          const segs = contours[level];
+          for (let i = 0; i < segs.length; i++) {
+            const [[ax, ay], [bx, by]] = segs[i];
+            const [sax, say] = worldToScreen(ax, ay);
+            const [sbx, sby] = worldToScreen(bx, by);
+            ctx.moveTo(sax, say);
+            ctx.lineTo(sbx, sby);
+          }
+          ctx.stroke();
+
+          // Sparse clean depth labels on major contours when zoomed in enough
+          if (isMajor && segs.length > 18 && view.zoom > 0.085) {
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+            ctx.font = '600 9px "JetBrains Mono", monospace';
+            const stride = Math.max(24, Math.floor(segs.length / 4));
+            for (let i = Math.floor(stride / 2); i < segs.length; i += stride) {
+              const [[ax, ay], [bx, by]] = segs[i];
+              const [lx, ly] = worldToScreen((ax + bx) * 0.5, (ay + by) * 0.5);
+              ctx.fillText(`${level}m`, lx + 2, ly - 2);
+            }
+          }
+        }
+      }
+
+      // 5. Variable-Opacity Fish Concentration Clouds (multi-pass feathered cloud glow)
+      if (layers.clouds && cloudResult) {
+        ctx.save();
+        // First soft ambient bloom pass so low-opacity fringes feather organically
+        ctx.filter = `blur(${Math.max(4, Math.round(view.zoom * 55))}px)`;
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(cloudCanvas, bx0, by0, bw, bh);
+
+        // Second crisp core concentration pass
+        ctx.filter = `blur(${Math.max(1.5, Math.round(view.zoom * 18))}px)`;
+        ctx.globalAlpha = 0.88;
+        ctx.drawImage(cloudCanvas, bx0, by0, bw, bh);
+        ctx.restore();
+
+        // Highlight selected suggested fishing cloud area with a soft radial aura (no dots!)
+        if (selectedAreaRank && cloudResult.suggestions) {
+          const area = cloudResult.suggestions.find((s) => s.rank === selectedAreaRank);
+          if (area) {
+            const [ax, ay] = worldToScreen(area.mx, area.my);
+            const radPx = Math.max(26, 310 * view.zoom);
+            const pulse = 0.85 + 0.15 * Math.sin(animPhase * 3.5);
+            const grad = ctx.createRadialGradient(ax, ay, radPx * 0.15, ax, ay, radPx * 1.25);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+            grad.addColorStop(0.55, 'rgba(250, 204, 21, 0.18)');
+            grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(ax, ay, radPx * 1.25 * pulse, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+            ctx.setLineDash([5, 4]);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(ax, ay, radPx * 0.85, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+      }
+
+      // 6. Live Wind Drift Streamlines over the water
+      if (layers.wind && limno) {
+        const pushRad = ((limno.liveWindDir + 180) % 360) * Math.PI / 180;
+        const dx = Math.sin(pushRad);
+        const dy = -Math.cos(pushRad); // canvas Y is down
+        const windNorm = Math.min(1, limno.liveWindSpeed / 30);
+        const arrowLen = 14 + windNorm * 24;
+        const stepM = 580;
+
+        ctx.strokeStyle = `rgba(224, 242, 254, ${0.18 + windNorm * 0.34})`;
+        ctx.fillStyle = `rgba(224, 242, 254, ${0.24 + windNorm * 0.40})`;
+        ctx.lineWidth = 1.25;
+
+        for (let my = bath.y0 + 300; my <= bath.y1 - 300; my += stepM) {
+          for (let mx = bath.x0 + 300; mx <= bath.x1 - 300; mx += stepM) {
+            const sample = bath.sampleAtMeters(mx, my);
+            if (!sample) continue;
+            const shift = ((animPhase * (18 + windNorm * 35)) % 40) - 20;
+            const [sx, sy] = worldToScreen(mx, my);
+            const cx = sx + dx * shift * 0.35;
+            const cy = sy + dy * shift * 0.35;
+            const ex = cx + dx * arrowLen;
+            const ey = cy + dy * arrowLen;
+
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+
+            // Tiny arrowhead
+            const angle = Math.atan2(dy, dx);
+            ctx.beginPath();
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ex - 5 * Math.cos(angle - 0.5), ey - 5 * Math.sin(angle - 0.5));
+            ctx.lineTo(ex - 5 * Math.cos(angle + 0.5), ey - 5 * Math.sin(angle + 0.5));
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+
+      ctx.restore(); // End shoreline clip
+
+      // 7. Crisp C-MAP Shoreline Rim
+      clipShorelinePath(ctx);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // 8. Subtle Landmark & Cloud Zone Annotations (with overlap avoidance)
+      if (layers.labels) {
+        const placedBoxes = [];
+
+        // Rank cloud labels (#1, #2, #3...) over highest-density cloud centers
+        if (layers.clouds && cloudResult && cloudResult.suggestions) {
+          for (const area of cloudResult.suggestions) {
+            const [sx, sy] = worldToScreen(area.mx, area.my);
+            ctx.font = '700 11px "JetBrains Mono", monospace';
+            const badge = `ZONE ${area.rank} · ${area.concentrationPct}%`;
+            const tw = ctx.measureText(badge).width;
+            const bwBox = tw + 14;
+            const bhBox = 20;
+            const bx = sx - bwBox / 2;
+            const by = sy - bhBox / 2;
+
+            placedBoxes.push({ x1: bx - 4, y1: by - 4, x2: bx + bwBox + 4, y2: by + bhBox + 4 });
+
+            ctx.fillStyle = 'rgba(10, 15, 28, 0.78)';
+            ctx.strokeStyle = selectedAreaRank === area.rank ? '#fde047' : 'rgba(255,255,255,0.32)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bwBox, bhBox, 10);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = selectedAreaRank === area.rank ? '#fde047' : '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.fillText(badge, sx, sy + 4);
+          }
+        }
+
+        ctx.font = '600 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (const lm of bath.landmarkM) {
+          const [sx, sy] = worldToScreen(lm.x, lm.y);
+          if (sx < 60 || sx > w - 60 || sy < 30 || sy > h - 30) continue;
+
+          const ltw = ctx.measureText(lm.shortName).width;
+          const overlaps = (ty) => {
+            const lx1 = sx - ltw / 2 - 4, lx2 = sx + ltw / 2 + 4;
+            const ly1 = ty - 11, ly2 = ty + 3;
+            return placedBoxes.some((b) => !(lx2 < b.x1 || lx1 > b.x2 || ly2 < b.y1 || ly1 > b.y2));
+          };
+
+          let drawY = sy - 6;
+          if (overlaps(drawY)) {
+            if (!overlaps(sy + 22)) drawY = sy + 22;
+            else if (!overlaps(sy - 24)) drawY = sy - 24;
+            else continue;
+          }
+
+          placedBoxes.push({
+            x1: sx - ltw / 2 - 4,
+            y1: drawY - 11,
+            x2: sx + ltw / 2 + 4,
+            y2: drawY + 3
+          });
+
+          ctx.fillStyle = lm.type === 'inflow' ? 'rgba(56, 189, 248, 0.85)' : 'rgba(226, 232, 240, 0.60)';
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.lineWidth = 2.5;
+          ctx.strokeText(lm.shortName, sx, drawY);
+          ctx.fillText(lm.shortName, sx, drawY);
+        }
+      }
+
+      // 9. Hover Sonar Crosshair & Clicked Spot Waypoint Reticle
+      if (hoverSample) {
+        const [hx, hy] = worldToScreen(hoverSample.mx, hoverSample.my);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hx - 18, hy);
+        ctx.lineTo(hx + 18, hy);
+        ctx.moveTo(hx, hy - 18);
+        ctx.lineTo(hx, hy + 18);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (clickedSpot) {
+        const [cx, cy] = worldToScreen(clickedSpot.mx, clickedSpot.my);
+        const pulse = 1 + 0.14 * Math.sin(animPhase * 4.5);
+
+        // Outer pulsing waypoint ring
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 13 * pulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner bright reticle crosshair
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+        ctx.moveTo(cx - 19, cy);
+        ctx.lineTo(cx - 8, cy);
+        ctx.moveTo(cx + 8, cy);
+        ctx.lineTo(cx + 19, cy);
+        ctx.moveTo(cx, cy - 19);
+        ctx.lineTo(cx, cy - 8);
+        ctx.moveTo(cx, cy + 8);
+        ctx.lineTo(cx, cy + 19);
+        ctx.stroke();
+
+        // Depth recommendation callout pill right above reticle
+        const tag = `DEPTH ${clickedSpot.recMinZ.toFixed(1)}–${clickedSpot.recMaxZ.toFixed(1)}m`;
+        ctx.font = '700 10.5px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(tag).width;
+        const px = cx - tw / 2 - 7;
+        const py = cy - 39;
+        ctx.fillStyle = 'rgba(7, 11, 20, 0.90)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(px, py, tw + 14, 18, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'center';
+        ctx.fillText(tag, cx, py + 12.5);
+      }
+
+      // 10. Dynamic Scale Bar (bottom-left)
+      const targetBarPx = 110;
+      const metersApprox = targetBarPx / view.zoom;
+      const niceSteps = [100, 200, 250, 500, 1000, 1500, 2000];
+      let barM = niceSteps[0];
+      for (const s of niceSteps) {
+        if (s * view.zoom <= 145) barM = s;
+      }
+      const barPx = barM * view.zoom;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+      ctx.fillRect(16, h - 40, barPx + 20, 26);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(26, h - 22);
+      ctx.lineTo(26, h - 18);
+      ctx.lineTo(26 + barPx, h - 18);
+      ctx.lineTo(26 + barPx, h - 22);
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(barM >= 1000 ? `${(barM / 1000).toFixed(1)} km` : `${barM} m`, 26, h - 26);
+
+      ctx.restore();
+    }
+
+    return {
+      view,
+      fitToCanvas,
+      worldToScreen,
+      screenToWorld,
+      updateCloudTexture,
+      render
+    };
+  }
+
+  // Render 30-day weather history + water temp estimation chart
+  function renderWeatherHistoryChart(canvas, dailyHistory) {
+    if (!canvas || !dailyHistory || dailyHistory.length === 0) return;
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 320;
+    const h = canvas.clientHeight || 115;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const pad = { l: 28, r: 10, t: 10, b: 18 };
+    const cw = w - pad.l - pad.r;
+    const ch = h - pad.t - pad.b;
+
+    const allT = dailyHistory.flatMap((d) => [d.airMin, d.airMax, d.waterSurf]);
+    const minT = Math.floor(Math.min(...allT) - 2);
+    const maxT = Math.ceil(Math.max(...allT) + 2);
+    const spanT = Math.max(6, maxT - minT);
+
+    const xOf = (i) => pad.l + (i / Math.max(1, dailyHistory.length - 1)) * cw;
+    const yOf = (t) => pad.t + ch - ((t - minT) / spanT) * ch;
+
+    // Horizontal grid & labels
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    for (let s = 0; s <= 2; s++) {
+      const tv = minT + (spanT * s) / 2;
+      const y = yOf(tv);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(w - pad.r, y);
+      ctx.stroke();
+      ctx.fillText(`${Math.round(tv)}°`, pad.l - 4, y + 3);
+    }
+
+    // Wind max bars along bottom
+    const maxW = Math.max(25, ...dailyHistory.map((d) => d.windMax));
+    const barW = Math.max(2, cw / dailyHistory.length - 1.5);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+    dailyHistory.forEach((d, i) => {
+      const bh = (d.windMax / maxW) * (ch * 0.35);
+      ctx.fillRect(xOf(i) - barW / 2, pad.t + ch - bh, barW, bh);
+    });
+
+    // Air min-max range band
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.beginPath();
+    dailyHistory.forEach((d, i) => {
+      const x = xOf(i), y = yOf(d.airMax);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    for (let i = dailyHistory.length - 1; i >= 0; i--) {
+      ctx.lineTo(xOf(i), yOf(dailyHistory[i].airMin));
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Air average dashed line
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    dailyHistory.forEach((d, i) => {
+      const x = xOf(i), y = yOf(d.airAvg);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Computed Water Surface Temp solid glowing curve
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    dailyHistory.forEach((d, i) => {
+      const x = xOf(i), y = yOf(d.waterSurf);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // X-axis date ticks
+    ctx.fillStyle = '#64748b';
+    ctx.textAlign = 'left';
+    ctx.fillText(dailyHistory[0].date.slice(5), pad.l, h - 4);
+    ctx.textAlign = 'right';
+    ctx.fillText(dailyHistory[dailyHistory.length - 1].date.slice(5), w - pad.r, h - 4);
+    ctx.restore();
+  }
+
+  // Render Vertical Water Column Temperature & Dissolved Oxygen Profile (0-30m)
+  function renderWaterColumnChart(canvas, limno) {
+    if (!canvas || !limno) return;
+    const ctx = canvas.getContext('2d');
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 320;
+    const h = canvas.clientHeight || 135;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const pad = { l: 28, r: 12, t: 10, b: 18 };
+    const cw = w - pad.l - pad.r;
+    const ch = h - pad.t - pad.b;
+    const maxZ = 30;
+    const profile = limno.profile.filter((p) => p.depth <= maxZ);
+
+    const yOf = (z) => pad.t + (z / maxZ) * ch;
+    const xTemp = (t) => pad.l + (Math.max(0, Math.min(30, t)) / 30) * cw;
+    const xDO = (d) => pad.l + (Math.max(0, Math.min(14, d)) / 14) * cw;
+
+    // Shade Pierce et al. (2013) preferred pike thermal zone (16-21°C) on Temp axis
+    const tx1 = xTemp(16), tx2 = xTemp(21);
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.10)';
+    ctx.fillRect(tx1, pad.t, tx2 - tx1, ch);
+
+    // Shade hypoxic danger zone (DO < 2.5 mg/L)
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
+    ctx.fillRect(pad.l, pad.t, xDO(2.5) - pad.l, ch);
+
+    // Depth grid lines (0, 10, 20, 30m)
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    [0, 10, 20, 30].forEach((z) => {
+      const y = yOf(z);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(w - pad.r, y);
+      ctx.stroke();
+      ctx.fillText(`${z}m`, pad.l - 4, y + 3);
+    });
+
+    // Thermocline dashed line if stratified
+    if (limno.thermoclineDepth && limno.thermoclineDepth <= maxZ) {
+      const ty = yOf(limno.thermoclineDepth);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(pad.l, ty);
+      ctx.lineTo(w - pad.r, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fde047';
+      ctx.textAlign = 'right';
+      ctx.fillText(`Thermocline ${limno.thermoclineDepth}m`, w - pad.r - 2, ty - 3);
+    }
+
+    // Dissolved Oxygen curve (emerald)
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    profile.forEach((p, i) => {
+      const x = xDO(p.do), y = yOf(p.depth);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Temperature curve (amber-orange)
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    profile.forEach((p, i) => {
+      const x = xTemp(p.temp), y = yOf(p.depth);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Legend footer
+    ctx.font = '600 9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fb923c';
+    ctx.fillText('— Temp (0–30°C)', pad.l, h - 4);
+    ctx.fillStyle = '#34d399';
+    ctx.fillText('— DO (0–14 mg/L)', pad.l + 105, h - 4);
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.fillText('DO<2.5', pad.l + 210, h - 4);
+    ctx.restore();
+  }
+
+  global.TbilisiRenderer = {
+    createMapRenderer,
+    renderWeatherHistoryChart,
+    renderWaterColumnChart
+  };
+})(window);

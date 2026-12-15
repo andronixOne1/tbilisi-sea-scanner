@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: tbilisi-sea-scanner
+    runtime: static
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: public, max-age=300

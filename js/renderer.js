@@ -689,6 +689,9 @@
       }
 
       // 8. Subtle Landmark & Cloud Zone Annotations (with overlap avoidance)
+      const i18n = global.TbilisiI18n;
+      const loc = (s) => (i18n ? i18n.localizeText(s) : s);
+      const tKey = (k, fb) => (i18n ? i18n.t(k) : fb);
       if (layers.labels) {
         const placedBoxes = [];
 
@@ -697,7 +700,8 @@
           for (const area of cloudResult.suggestions) {
             const [sx, sy] = worldToScreen(area.mx, area.my);
             ctx.font = '700 11px "JetBrains Mono", monospace';
-            const badge = `ZONE ${area.rank} · ${area.concentrationPct}%`;
+            const zoneWord = i18n && i18n.getLang() === 'ru' ? 'ЗОНА' : i18n && i18n.getLang() === 'ka' ? 'ზონა' : 'ZONE';
+            const badge = `${zoneWord} ${area.rank} · ${area.concentrationPct}%`;
             const tw = ctx.measureText(badge).width;
             const bwBox = tw + 14;
             const bhBox = 20;
@@ -726,7 +730,8 @@
           const [sx, sy] = worldToScreen(lm.x, lm.y);
           if (sx < 60 || sx > w - 60 || sy < 30 || sy > h - 30) continue;
 
-          const ltw = ctx.measureText(lm.shortName).width;
+          const lmTxt = loc(lm.shortName);
+          const ltw = ctx.measureText(lmTxt).width;
           const overlaps = (ty) => {
             const lx1 = sx - ltw / 2 - 4, lx2 = sx + ltw / 2 + 4;
             const ly1 = ty - 11, ly2 = ty + 3;
@@ -750,8 +755,8 @@
           ctx.fillStyle = lm.type === 'inflow' ? 'rgba(56, 189, 248, 0.85)' : 'rgba(226, 232, 240, 0.60)';
           ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
           ctx.lineWidth = 2.5;
-          ctx.strokeText(lm.shortName, sx, drawY);
-          ctx.fillText(lm.shortName, sx, drawY);
+          ctx.strokeText(lmTxt, sx, drawY);
+          ctx.fillText(lmTxt, sx, drawY);
         }
       }
 
@@ -817,8 +822,11 @@
         ctx.stroke();
 
         // Depth + closest-shore distance callout pill right above reticle
-        const tag = `DEPTH ${clickedSpot.recMinZ.toFixed(1)}–${clickedSpot.recMaxZ.toFixed(1)}m`;
-        const shoreTag = `${clickedSpot.shoreDistM}m to closest shore`;
+        const dPrefix = tKey('depth_callout_prefix', 'DEPTH');
+        const shSuffix = tKey('shore_callout_suffix', 'm to closest shore');
+        const unitM = i18n && i18n.getLang() === 'ru' ? 'м' : i18n && i18n.getLang() === 'ka' ? 'მ' : 'm';
+        const tag = `${dPrefix} ${clickedSpot.recMinZ.toFixed(1)}–${clickedSpot.recMaxZ.toFixed(1)}${unitM}`;
+        const shoreTag = `${clickedSpot.shoreDistM} ${shSuffix}`;
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
         const tw1 = ctx.measureText(tag).width;
         ctx.font = '600 9px "JetBrains Mono", monospace';
@@ -1081,14 +1089,17 @@
     ctx.stroke();
 
     // Legend footer
+    const i18nC = global.TbilisiI18n;
+    const tLbl = i18nC ? i18nC.t('col_surface_temp') : 'Temp °C';
+    const doLbl = i18nC ? i18nC.t('col_do') : 'DO mg/L';
     ctx.font = '600 9px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fb923c';
-    ctx.fillText('— Temp (0–30°C)', pad.l, h - 4);
+    ctx.fillText(`— ${tLbl} (0–30)`, pad.l, h - 4);
     ctx.fillStyle = '#34d399';
-    ctx.fillText('— DO (0–14 mg/L)', pad.l + 105, h - 4);
+    ctx.fillText(`— ${doLbl} (0–14)`, pad.l + 108, h - 4);
     ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
-    ctx.fillText('DO<2.5', pad.l + 210, h - 4);
+    ctx.fillText('O₂<2.5', pad.l + 215, h - 4);
     ctx.restore();
   }
 

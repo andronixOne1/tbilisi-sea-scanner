@@ -1,5 +1,20 @@
 // Main application controller for Tbilisi Sea Scanner
 (function () {
+  const I18N = window.TbilisiI18n || {
+    getLang: () => 'en',
+    setLang: () => {},
+    t: (k) => k,
+    trCardinal: (c) => c,
+    localizeText: (s) => s,
+    applyDOMTranslations: () => {}
+  };
+  const tr = (k, v) => I18N.t(k, v);
+  const loc = (s) => I18N.localizeText(s);
+  const lakeDisplayName = (cfg) => tr(`lake_full_${cfg.id || 'tbilisi_sea'}`);
+  const speciesDisplayName = (spId) => tr(`sp_${spId}_full`);
+  const unitM = () => (I18N.getLang() === 'ru' ? 'м' : I18N.getLang() === 'ka' ? 'მ' : 'm');
+  const unitKmh = () => (I18N.getLang() === 'ru' ? 'км/ч' : I18N.getLang() === 'ka' ? 'კმ/სთ' : 'km/h');
+
   const DEFAULT_LAKE_ID = 'tbilisi_sea';
   const getLakeCfg = (id) => (window.LAKE_REGISTRY && window.LAKE_REGISTRY[id]) || window.TBILISI_DATA;
   let bath = window.TbilisiBathymetry.createBathymetryGrid(getLakeCfg(DEFAULT_LAKE_ID));
@@ -169,14 +184,32 @@
       card.classList.remove('active');
       clearBtn.style.display = 'none';
       body.className = 'spot-empty';
-      const lakeName = (state.lakeConfig && state.lakeConfig.shortName) || 'the lake';
-      body.textContent = `Click anywhere on ${lakeName} to analyze local bottom depth, thermocline tilt, cold wind currents, and the exact depth band to fish.`;
+      const lakeName = lakeDisplayName(state.lakeConfig);
+      body.textContent = tr('click_empty_tpl', { lake: lakeName });
       return;
     }
 
     card.classList.add('active');
     clearBtn.style.display = 'inline-block';
     body.className = '';
+    const lang = I18N.getLang();
+    const L = {
+      btmShore: lang === 'ru' ? 'Дно / Берег' : lang === 'ka' ? 'ფსკერი / ნაპირი' : 'Bottom / Shore',
+      offShore: lang === 'ru' ? 'м от берега' : lang === 'ka' ? 'მ ნაპირიდან' : 'm off shore',
+      tempTgt: lang === 'ru' ? 'Темп. в цели' : lang === 'ka' ? 'ტემპ. ზონაში' : 'Temp @ Target',
+      doUnit: lang === 'ru' ? 'мг/л' : lang === 'ka' ? 'მგ/ლ' : 'mg/L',
+      thermo: lang === 'ru' ? 'Термоклин' : lang === 'ka' ? 'თერმოკლინი' : 'Thermocline',
+      cloudLbl: lang === 'ru' ? 'Облако' : lang === 'ka' ? 'ღრუბელი' : 'Cloud',
+      surfLbl: lang === 'ru' ? 'Поверх.' : lang === 'ka' ? 'ზედ.' : 'Surf',
+      bandLbl: lang === 'ru' ? 'Горизонт' : lang === 'ka' ? 'ფენა' : 'Fish Band',
+      btmLbl: lang === 'ru' ? 'Дно' : lang === 'ka' ? 'ფსკ.' : 'Btm',
+      opticsLbl: lang === 'ru' ? 'Оптика и трава' : lang === 'ka' ? 'ოპტიკა და ბალახი' : 'Optics & Cover',
+      turbLbl: lang === 'ru' ? 'муть' : lang === 'ka' ? 'სიმღვ.' : 'turb',
+      weedLbl: lang === 'ru' ? 'Трава' : lang === 'ka' ? 'ბალახი' : 'Weed',
+      edgeLbl: lang === 'ru' ? 'Край' : lang === 'ka' ? 'კიდე' : 'Edge',
+      waveLbl: lang === 'ru' ? 'Волна' : lang === 'ka' ? 'ტალღა' : 'Wave',
+      rigLbl: lang === 'ru' ? 'Приманка и глубина' : lang === 'ka' ? 'სატყუარა და სიღრმე' : 'Rig & Depth Advice'
+    };
 
     const leftPct = Math.max(0, Math.min(96, (sp.recMinZ / Math.max(1, sp.bottomDepth)) * 100));
     const widthPct = Math.max(4, Math.min(100 - leftPct, ((sp.recMaxZ - sp.recMinZ) / Math.max(1, sp.bottomDepth)) * 100));
@@ -187,48 +220,48 @@
     body.innerHTML = `
       <div class="spot-headline">
         <div>
-          <div class="spot-loc">${sp.spotLabel} (${sp.lat.toFixed(4)}°N, ${sp.lon.toFixed(4)}°E)</div>
-          <div style="font-size:10.5px;color:#94a3b8">${sp.positioning}</div>
+          <div class="spot-loc">${loc(sp.spotLabel)} (${sp.lat.toFixed(4)}°N, ${sp.lon.toFixed(4)}°E)</div>
+          <div style="font-size:10.5px;color:#94a3b8">${loc(sp.positioning)}</div>
         </div>
         <div class="spot-hero-stack">
-          <div class="spot-depth-hero">${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)} m</div>
-          <div class="spot-shore-sub">${sp.shoreDistM} m to closest shore</div>
+          <div class="spot-depth-hero">${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)} ${unitM()}</div>
+          <div class="spot-shore-sub">${sp.shoreDistM} ${tr('shore_callout_suffix')}</div>
         </div>
       </div>
 
       <div class="spot-subgrid">
         <div class="kpi">
-          <div class="kpi-label">Bottom / Shore</div>
-          <div class="kpi-val" style="font-size:12.5px">${sp.bottomDepth}m</div>
-          <div class="kpi-sub">${sp.shoreDistM}m off shore</div>
+          <div class="kpi-label">${L.btmShore}</div>
+          <div class="kpi-val" style="font-size:12.5px">${sp.bottomDepth}${unitM()}</div>
+          <div class="kpi-sub">${sp.shoreDistM}${L.offShore}</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Temp @ Target</div>
+          <div class="kpi-label">${L.tempTgt}</div>
           <div class="kpi-val" style="font-size:12.5px">${sp.targetTemp}°C</div>
-          <div class="kpi-sub">DO ${sp.targetDO} mg/L</div>
+          <div class="kpi-sub">DO ${sp.targetDO} ${L.doUnit}</div>
         </div>
         <div class="kpi">
-          <div class="kpi-label">Thermocline</div>
-          <div class="kpi-val" style="font-size:12.5px">${sp.localThermocline !== null ? sp.localThermocline + 'm' : 'Mixed'}</div>
-          <div class="kpi-sub">Cloud ${sp.concPct}%</div>
+          <div class="kpi-label">${L.thermo}</div>
+          <div class="kpi-val" style="font-size:12.5px">${sp.localThermocline !== null ? sp.localThermocline + unitM() : tr('col_mixed')}</div>
+          <div class="kpi-sub">${L.cloudLbl} ${sp.concPct}%</div>
         </div>
       </div>
 
-      <div class="spot-col-bar" title="0m surface to ${sp.bottomDepth}m bottom">
+      <div class="spot-col-bar" title="0${unitM()} → ${sp.bottomDepth}${unitM()}">
         <div class="spot-col-band" style="left:${leftPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></div>
-        ${thermoPct !== null ? `<div class="spot-col-thermo" style="left:${thermoPct.toFixed(1)}%" title="Local Thermocline ${sp.localThermocline}m"></div>` : ''}
+        ${thermoPct !== null ? `<div class="spot-col-thermo" style="left:${thermoPct.toFixed(1)}%"></div>` : ''}
       </div>
       <div class="spot-col-labels">
-        <span>0m Surf (${sp.surfTemp}°C)</span>
-        <span>Fish Band: ${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)}m</span>
-        <span>${sp.bottomDepth}m Btm</span>
+        <span>0${unitM()} ${L.surfLbl} (${sp.surfTemp}°C)</span>
+        <span>${L.bandLbl}: ${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)}${unitM()}</span>
+        <span>${sp.bottomDepth}${unitM()} ${L.btmLbl}</span>
       </div>
 
       <div class="spot-current-box">
-        <strong>${sp.currentEffectLabel}:</strong> ${sp.currentNarrative}
+        <strong>${loc(sp.currentEffectLabel)}:</strong> ${loc(sp.currentNarrative)}
       </div>
-      <div class="spot-advice" style="margin-bottom:5px"><strong>Optics &amp; Cover:</strong> ${sp.waterClarityLabel} (${sp.turbidityPct}% turb) · Weed ${sp.weedPct ?? 0}% (Edge ${sp.weedEdgePct ?? 0}%) · ${sp.underwaterLuxLabel} @ ${sp.bestZ}m · Wave ${sp.waveHeightM.toFixed(2)}m.</div>
-      <div class="spot-advice"><strong>Rig &amp; Depth Advice:</strong> ${sp.depthAdvice}</div>
+      <div class="spot-advice" style="margin-bottom:5px"><strong>${L.opticsLbl}:</strong> ${loc(sp.waterClarityLabel)} (${sp.turbidityPct}% ${L.turbLbl}) · ${L.weedLbl} ${sp.weedPct ?? 0}% (${L.edgeLbl} ${sp.weedEdgePct ?? 0}%) · ${loc(sp.underwaterLuxLabel)} @ ${sp.bestZ}${unitM()} · ${L.waveLbl} ${sp.waveHeightM.toFixed(2)}${unitM()}.</div>
+      <div class="spot-advice"><strong>${L.rigLbl}:</strong> ${loc(sp.depthAdvice)}</div>
     `;
   }
 
@@ -238,7 +271,8 @@
     if (!limno || !res) return;
 
     // Legend ramp
-    document.getElementById('legendSpeciesTitle').textContent = `${res.meta.name} Concentration Clouds`;
+    const spDisplay = speciesDisplayName(state.speciesId);
+    document.getElementById('legendSpeciesTitle').textContent = `${spDisplay} ${tr('legend_clouds_suffix')}`;
     document.getElementById('cloudRampBar').style.background = buildCloudRampCSS(res.meta.cloudColorStops);
 
     // Wind Pill (arrow points in direction wind is blowing TOWARD)
@@ -246,27 +280,42 @@
     const arrowEl = document.getElementById('windArrowIcon');
     arrowEl.textContent = '↑';
     arrowEl.style.transform = `rotate(${pushDeg}deg)`;
-    document.getElementById('windPillMain').textContent = `${limno.liveWindSpeed} km/h from ${limno.liveWindCardinal} (${limno.liveWindDir}°)`;
-    document.getElementById('windPillSub').textContent = `72h Mixing Power: ${limno.wind72RMS} km/h · Prevailing ${limno.prevailingWindCardinal}`;
+    const lang = I18N.getLang();
+    const wCard = I18N.trCardinal(limno.liveWindCardinal);
+    const pCard = I18N.trCardinal(limno.prevailingWindCardinal);
+    document.getElementById('windPillMain').textContent = lang === 'ru'
+      ? `${limno.liveWindSpeed} км/ч · ${wCard} (${limno.liveWindDir}°)`
+      : lang === 'ka'
+        ? `${limno.liveWindSpeed} კმ/სთ · ${wCard} (${limno.liveWindDir}°)`
+        : `${limno.liveWindSpeed} km/h from ${wCard} (${limno.liveWindDir}°)`;
+    document.getElementById('windPillSub').textContent = lang === 'ru'
+      ? `Смешивание 72ч: ${limno.wind72RMS} км/ч · Преобл. ${pCard}`
+      : lang === 'ka'
+        ? `72სთ შერევა: ${limno.wind72RMS} კმ/სთ · ჭარბობს ${pCard}`
+        : `72h Mixing Power: ${limno.wind72RMS} km/h · Prevailing ${pCard}`;
 
     // KPI Cards
     document.getElementById('kpiWaterTemp').textContent = `${limno.estSurfTemp.toFixed(1)}°C`;
-    document.getElementById('kpiDeepTemp').textContent = `Deep: ${limno.estDeepTemp.toFixed(1)}°C`;
+    document.getElementById('kpiDeepTemp').textContent = `${tr('kpi_deep_prefix')}: ${limno.estDeepTemp.toFixed(1)}°C`;
     document.getElementById('kpiAirTemp').textContent = `${limno.curAirTemp.toFixed(1)}°C`;
-    document.getElementById('kpiCloud').textContent = `Cloud: ${limno.liveCloud}%`;
-    document.getElementById('kpiPressure').textContent = `${Math.round(limno.livePressure)} hPa`;
+    document.getElementById('kpiCloud').textContent = `${tr('kpi_cloud_prefix')}: ${limno.liveCloud}%`;
+    document.getElementById('kpiPressure').textContent = `${Math.round(limno.livePressure)} ${lang === 'ru' ? 'гПа' : lang === 'ka' ? 'ჰპა' : 'hPa'}`;
 
     const dp = limno.pressureDelta12h;
-    const trendWord = dp < -1.0 ? 'Falling' : dp > 1.0 ? 'Rising' : 'Steady';
-    document.getElementById('kpiPressureTrend').textContent = `12h: ${dp > 0 ? '+' : ''}${dp} (${trendWord})`;
+    const trendWord = dp < -1.0
+      ? (lang === 'ru' ? 'Падает' : lang === 'ka' ? 'ეცემა' : 'Falling')
+      : dp > 1.0
+        ? (lang === 'ru' ? 'Растёт' : lang === 'ka' ? 'იზრდება' : 'Rising')
+        : (lang === 'ru' ? 'Стабильно' : lang === 'ka' ? 'მყარია' : 'Steady');
+    document.getElementById('kpiPressureTrend').textContent = `12${lang === 'ru' ? 'ч' : lang === 'ka' ? 'სთ' : 'h'}: ${dp > 0 ? '+' : ''}${dp} (${trendWord})`;
 
     // Regime Badge
     const regimeBadge = document.getElementById('regimeBadge');
-    regimeBadge.textContent = limno.regimeLabel;
+    regimeBadge.textContent = loc(limno.regimeLabel);
     regimeBadge.className = limno.regime === 'summer_stratified' ? 'badge warn' : 'badge';
 
-    document.getElementById('targetDepthBadge').textContent = res.targetDepthLabel;
-    document.getElementById('speciesDriverBox').innerHTML = `<strong>${res.meta.name} (${res.meta.sizeTag}):</strong> ${res.keyDriverNote}`;
+    document.getElementById('targetDepthBadge').textContent = loc(res.targetDepthLabel);
+    document.getElementById('speciesDriverBox').innerHTML = `<strong>${spDisplay} (${res.meta.sizeTag}):</strong> ${loc(res.keyDriverNote)}`;
 
     // Fish Activity & Spawning Card
     if (res.activity) {
@@ -274,16 +323,18 @@
       const pctEl = document.getElementById('activityPct');
       pctEl.textContent = `${act.activityScore}%`;
       pctEl.style.color = act.activityScore >= 68 ? '#34d399' : act.activityScore <= 42 ? '#f87171' : '#fbbf24';
-      document.getElementById('activityLabel').textContent = act.activityLabel;
+      document.getElementById('activityLabel').textContent = loc(act.activityLabel);
       document.getElementById('activityBarFill').style.width = `${act.activityScore}%`;
 
       const spBadge = document.getElementById('spawningBadge');
-      spBadge.textContent = act.spawningPhase;
+      spBadge.textContent = loc(act.spawningPhase);
       spBadge.className = (act.spawningCode === 'spawning' || act.spawningCode === 'prespawn') ? 'badge spawn' : 'badge';
 
-      document.getElementById('activityRationale').textContent = act.weatherRationale;
-      document.getElementById('spawningNote').innerHTML = `<strong>Season / Spawning:</strong> ${act.spawningNote}`;
-      document.getElementById('cadenceAdvice').innerHTML = `<strong>Lure Cadence:</strong> ${act.cadenceAdvice}`;
+      document.getElementById('activityRationale').textContent = loc(act.weatherRationale);
+      const spPrefix = lang === 'ru' ? 'Сезон / Нерест:' : lang === 'ka' ? 'სეზონი / ქვირითობა:' : 'Season / Spawning:';
+      const cadPrefix = lang === 'ru' ? 'Проводка:' : lang === 'ka' ? 'სატყუარა / ტემპი:' : 'Lure Cadence:';
+      document.getElementById('spawningNote').innerHTML = `<strong>${spPrefix}</strong> ${loc(act.spawningNote)}`;
+      document.getElementById('cadenceAdvice').innerHTML = `<strong>${cadPrefix}</strong> ${loc(act.cadenceAdvice)}`;
     }
 
     // Next Good Fishing Window box
@@ -292,12 +343,14 @@
     const nwBtnEl = document.getElementById('btnPreviewNextWindow');
     if (state.nextWindow) {
       const nw = state.nextWindow;
-      nwTimeEl.textContent = `${nw.windowLabel} (${nw.peakScore}% · ${nw.activityLabel.split(' / ')[0]})`;
-      nwReasonEl.textContent = `Why: ${nw.reason}.`;
+      const actShort = loc(nw.activityLabel).split(' / ')[0];
+      nwTimeEl.textContent = `${loc(nw.windowLabel)} (${nw.peakScore}% · ${actShort})`;
+      const whyWord = lang === 'ru' ? 'Почему:' : lang === 'ka' ? 'მიზეზი:' : 'Why:';
+      nwReasonEl.textContent = `${whyWord} ${loc(nw.reason)}.`;
       nwBtnEl.style.display = 'inline-block';
     } else {
-      nwTimeEl.textContent = 'Forecast horizon reached';
-      nwReasonEl.textContent = 'Reset timeline to Live to scan upcoming windows.';
+      nwTimeEl.textContent = loc('Forecast horizon reached');
+      nwReasonEl.textContent = loc('Reset timeline to Live to scan upcoming windows.');
       nwBtnEl.style.display = 'none';
     }
     renderFiveDayCalendar();
@@ -311,17 +364,17 @@
     }
     document.getElementById('todClock').textContent = formatMinutesHHMM(activeMins);
     const todPhaseBadge = document.getElementById('todPhaseBadge');
-    todPhaseBadge.textContent = res.light.label;
+    todPhaseBadge.textContent = loc(res.light.label);
     todPhaseBadge.className = res.light.isTwilight ? 'badge warn' : 'badge';
     document.getElementById('btnTodNow').classList.toggle('active', state.todMinutes === null);
 
-    // Multi-point station strip around Tbilisi Sea
+    // Multi-point station strip around Lake
     const strip = document.getElementById('stationStrip');
     if (state.weatherData.stations && state.weatherData.stations.length > 0) {
       strip.innerHTML = state.weatherData.stations.map((st) => `
         <div class="station-chip">
-          <strong>${st.name}</strong>
-          ${st.temperature_2m?.toFixed(1) ?? '--'}°C · ${st.wind_speed_10m?.toFixed(0) ?? '--'} km/h ${window.TbilisiWeather.degToCardinal(st.wind_direction_10m ?? 0)}
+          <strong>${loc(st.name)}</strong>
+          ${st.temperature_2m?.toFixed(1) ?? '--'}°C · ${st.wind_speed_10m?.toFixed(0) ?? '--'} ${unitKmh()} ${I18N.trCardinal(window.TbilisiWeather.degToCardinal(st.wind_direction_10m ?? 0))}
         </div>
       `).join('');
       strip.style.display = 'grid';
@@ -329,32 +382,41 @@
       strip.style.display = 'none';
     }
 
-    // Live Hydrology (Aragvi/Iori), Rain Runoff, Lunar & Sentinel-2 Telemetry Strip
+    // Live Hydrology, Rain Runoff, Lunar & Sentinel-2 Telemetry Strip
     const hydroStrip = document.getElementById('hydroStrip');
     if (hydroStrip) {
       const surgePct = Math.round((limno.inflowSurge || 0) * 100);
       const runoffPct = Math.round((limno.runoffIndex || 0) * 100);
       const sat = state.sentinel2;
+      const cldTxt = lang === 'ru' ? 'обл' : lang === 'ka' ? 'ღრუბ' : 'cld';
       const satStr = sat && sat.hasRaster
-        ? `S2 ${sat.date} (${sat.cloudCover}% cld)`
+        ? `S2 ${sat.date} (${sat.cloudCover}% ${cldTxt})`
         : sat && sat.date
           ? `S2 ${sat.date}`
-          : 'S2 Syncing...';
+          : 'S2 Sync...';
       const lunar = limno.lunar || {};
+      const sprTitle = lang === 'ru' ? 'Родники и ручьи' : lang === 'ka' ? 'წყაროები და ნაკადულები' : 'Springs &amp; Creeks';
+      const runoffStr = lang === 'ru' ? `Сток дождей (+${surgePct}%)` : lang === 'ka' ? `ნალექის ჩამონადენი (+${surgePct}%)` : `Runoff seepage (+${surgePct}%)`;
+      const infTitle = lang === 'ru' ? 'Притоки (GloFAS)' : lang === 'ka' ? 'შემოდინება (GloFAS)' : 'Inflows (GloFAS)';
+      const rainTitle = lang === 'ru' ? 'Осадки и сток' : lang === 'ka' ? 'ნალექი და ჩამონადენი' : 'Rain &amp; Runoff';
+      const moonTitle = lang === 'ru' ? 'Луна и спутник' : lang === 'ka' ? 'მთვარე და თანამგზ.' : 'Moon &amp; Satellite';
+      const m3sUnit = lang === 'ru' ? 'м³/с' : lang === 'ka' ? 'მ³/წმ' : 'm³/s';
+      const mmUnit = lang === 'ru' ? 'мм' : lang === 'ka' ? 'მმ' : 'mm';
+      const hrUnit = lang === 'ru' ? 'ч' : lang === 'ka' ? 'სთ' : 'h';
       const inflowHtml = limno.isCreekFed
-        ? `<strong>Springs &amp; Creeks</strong>${(limno.inflowSurge || 0) >= 0.2 ? `Runoff seepage (+${surgePct}%)` : 'Calm spring / seepage'}`
-        : `<strong>Inflows (GloFAS)</strong>${limno.riverAName || 'Inflow'} ${limno.aragviM3s ?? '--'} · ${limno.riverBName || 'Trib'} ${limno.ioriM3s ?? '--'} m³/s${surgePct >= 25 ? ' · Surge' : ''}`;
+        ? `<strong>${sprTitle}</strong>${(limno.inflowSurge || 0) >= 0.2 ? runoffStr : loc('Calm spring / seepage')}`
+        : `<strong>${infTitle}</strong>${loc(limno.riverAName || 'Inflow')} ${limno.aragviM3s ?? '--'} · ${loc(limno.riverBName || 'Trib')} ${limno.ioriM3s ?? '--'} ${m3sUnit}${surgePct >= 25 ? ` · ${loc('Surge')}` : ''}`;
       hydroStrip.innerHTML = `
         <div class="station-chip hydro-chip ${(limno.inflowSurge || 0) >= 0.3 ? 'surge' : ''}">
           ${inflowHtml}
         </div>
         <div class="station-chip hydro-chip">
-          <strong>Rain &amp; Runoff</strong>
-          24h: ${limno.rain24h ?? 0}mm · 72h: ${limno.rain72h ?? 0}mm (${runoffPct}%)
+          <strong>${rainTitle}</strong>
+          24${hrUnit}: ${limno.rain24h ?? 0}${mmUnit} · 72${hrUnit}: ${limno.rain72h ?? 0}${mmUnit} (${runoffPct}%)
         </div>
         <div class="station-chip hydro-chip">
-          <strong>Moon &amp; Satellite</strong>
-          ${lunar.phaseName || 'Moon'} ${lunar.illuminationPct ?? '--'}% · ${satStr}
+          <strong>${moonTitle}</strong>
+          ${loc(lunar.phaseName || 'Moon')} ${lunar.illuminationPct ?? '--'}% · ${satStr}
         </div>
       `;
     }
@@ -364,16 +426,16 @@
     const scrubLabel = document.getElementById('scrubLabel');
     const hasManualOverride = state.overrides.forcedSurfTemp !== null || state.overrides.windSpeed !== null || state.overrides.windDir !== null;
     if (hasManualOverride) {
-      scrubBadge.textContent = 'SIMULATED';
+      scrubBadge.textContent = lang === 'ru' ? 'СИМУЛ.' : lang === 'ka' ? 'სიმულ.' : 'SIMULATED';
       scrubBadge.className = 'badge warn';
-      scrubLabel.textContent = 'Custom Override Active';
+      scrubLabel.textContent = tr('scrub_custom');
     } else if (state.timeOffsetHours === 0) {
-      scrubBadge.textContent = state.weatherData.isLive ? 'LIVE' : 'BASELINE';
+      scrubBadge.textContent = state.weatherData.isLive ? 'LIVE' : 'BASE';
       scrubBadge.className = 'badge';
-      scrubLabel.textContent = `Live (${limno.targetTimeIso.replace('T', ' ')})`;
+      scrubLabel.textContent = `${tr('scrub_live_now')} (${limno.targetTimeIso.replace('T', ' ')})`;
     } else {
       const sign = state.timeOffsetHours > 0 ? '+' : '';
-      scrubBadge.textContent = `${sign}${state.timeOffsetHours}h`;
+      scrubBadge.textContent = `${sign}${state.timeOffsetHours}${lang === 'ru' ? 'ч' : lang === 'ka' ? 'სთ' : 'h'}`;
       scrubBadge.className = 'badge warn';
       scrubLabel.textContent = `${sign}${state.timeOffsetHours}h (${limno.targetTimeIso.replace('T', ' ')})`;
     }
@@ -385,20 +447,27 @@
 
     // Render Live Fishing Area Suggestions
     const listEl = document.getElementById('suggestionsList');
-    document.getElementById('suggestionsCount').textContent = `${res.suggestions.length} Cloud Zones`;
+    const zoneCntSuffix = lang === 'ru' ? 'облаков клёва' : lang === 'ka' ? 'თევზის ზონა' : 'Cloud Zones';
+    document.getElementById('suggestionsCount').textContent = `${res.suggestions.length} ${zoneCntSuffix}`;
+    const zPrefix = lang === 'ru' ? 'Зона' : lang === 'ka' ? 'ზონა' : 'Zone';
+    const concSuffix = lang === 'ru' ? '% конц.' : lang === 'ka' ? '% კონც.' : '% Conc.';
+    const dLabel = lang === 'ru' ? 'Глубина' : lang === 'ka' ? 'სიღრმე' : 'Depth';
+    const shOffLabel = lang === 'ru' ? 'м от берега' : lang === 'ka' ? 'მ ნაპირიდან' : 'm off shore';
+    const whyWord = lang === 'ru' ? 'Почему:' : lang === 'ka' ? 'მიზეზი:' : 'Why:';
+    const tacWord = lang === 'ru' ? 'Тактика:' : lang === 'ka' ? 'ტაქტიკა:' : 'Tactic:';
     listEl.innerHTML = res.suggestions.map((area) => `
       <div class="area-card ${state.selectedAreaRank === area.rank ? 'selected' : ''}" data-rank="${area.rank}">
         <div class="area-top">
-          <div class="area-name">Zone ${area.rank}: ${area.name}</div>
-          <div class="area-conc">${area.concentrationPct}% Conc.</div>
+          <div class="area-name">${zPrefix} ${area.rank}: ${loc(area.name)}</div>
+          <div class="area-conc">${area.concentrationPct}${concSuffix}</div>
         </div>
         <div class="area-meta">
-          <span>Depth ${area.depthRange}</span>
-          <span>${area.shoreDistM}m off shore</span>
-          <span>${area.windTag}</span>
+          <span>${dLabel} ${loc(area.depthRange)}</span>
+          <span>${area.shoreDistM}${shOffLabel}</span>
+          <span>${loc(area.windTag)}</span>
         </div>
-        <div class="area-reason"><strong>Why:</strong> ${area.reason}.</div>
-        <div class="area-tactic"><strong>Tactic:</strong> ${area.tactic}</div>
+        <div class="area-reason"><strong>${whyWord}</strong> ${loc(area.reason)}.</div>
+        <div class="area-tactic"><strong>${tacWord}</strong> ${loc(area.tactic)}</div>
       </div>
     `).join('');
 
@@ -424,7 +493,11 @@
     const pill = document.getElementById('weatherStatusPill');
     const txt = document.getElementById('weatherStatusText');
     pill.classList.remove('offline');
-    txt.textContent = `Syncing ${lakeCfg.shortName}...`;
+    txt.textContent = I18N.getLang() === 'ru'
+      ? `Обновление (${lakeDisplayName(lakeCfg)})...`
+      : I18N.getLang() === 'ka'
+        ? `განახლება (${lakeDisplayName(lakeCfg)})...`
+        : `Syncing ${lakeCfg.shortName}...`;
 
     try {
       const liveData = await window.TbilisiWeather.fetchLiveWeather(lakeCfg);
@@ -439,7 +512,7 @@
       console.warn('Weather sync fallback:', err);
       if (state.lakeId !== reqLakeId) return;
       pill.classList.add('offline');
-      txt.textContent = 'Offline Climatology';
+      txt.textContent = tr('status_offline');
       recomputeModel();
     }
   }
@@ -470,16 +543,14 @@
 
     const markMap = { tbilisi_sea: 'TS', lisi_lake: 'LS', turtle_lake: 'TL', algeti_reservoir: 'AG' };
     document.getElementById('brandMark').textContent = markMap[cfg.id] || 'TS';
-    document.getElementById('brandTitle').textContent = `${cfg.name} Scanner · Habitat & Bathymetry Mapper`;
-    document.getElementById('brandSub').textContent = cfg.subtitle;
+    document.getElementById('brandTitle').textContent = `${lakeDisplayName(cfg)} ${tr('scanner_sub_suffix')}`;
+    document.getElementById('brandSub').textContent = loc(cfg.subtitle);
 
-    const vegText = cfg.id === 'lisi_lake' ? 'Reedbed & Weed Belt'
-      : cfg.id === 'turtle_lake' ? 'Shallows & Reed Cover'
-      : cfg.id === 'algeti_reservoir' ? 'Shallow Inflow Shelves'
-      : '15–50m Weed Edge';
-    document.getElementById('legendWeedLabel').textContent = vegText;
-    document.getElementById('chkWeedsLabel').textContent = cfg.id === 'lisi_lake' ? 'OSM Reedbeds & Weeds' : vegText;
-    document.getElementById('legendDepthLabel').textContent = `0–${Math.round(cfg.maxDepthCap || 45)}m`;
+    const vegText = tr(`veg_${cfg.id || 'tbilisi_sea'}`);
+    const vegLegend = cfg.id === 'lisi_lake' ? tr('veg_lisi_legend') : vegText;
+    document.getElementById('legendWeedLabel').textContent = vegLegend;
+    document.getElementById('chkWeedsLabel').textContent = vegText;
+    document.getElementById('legendDepthLabel').textContent = `0–${Math.round(cfg.maxDepthCap || 45)}${unitM()}`;
 
     document.querySelectorAll('#speciesTabs .species-btn').forEach((btn) => {
       const sp = btn.dataset.species;
@@ -494,7 +565,17 @@
 
     const emptyEl = document.getElementById('clickedSpotBody');
     if (emptyEl && !state.clickedSpot) {
-      emptyEl.textContent = `Click anywhere on ${cfg.shortName} to analyze local bottom depth, wind fetch, shore distance, and exact fish depth band.`;
+      emptyEl.textContent = tr('click_empty_tpl', { lake: lakeDisplayName(cfg) });
+    }
+    const statusMap = {
+      algeti_reservoir: loc('Fish Deeper Canyon Overlay'),
+      turtle_lake: loc('Calibrated 0–3.6m (Deeper Filtered)'),
+      lisi_lake: loc('OSM Reedbeds + 0–4m Basin'),
+      tbilisi_sea: loc('C-MAP Genesis + Fish Deeper Unified')
+    };
+    const smsEl = document.getElementById('sonarMergeStatus');
+    if (smsEl && document.getElementById('btnClearSonar')?.style.display === 'none') {
+      smsEl.textContent = statusMap[cfg.id] || statusMap.tbilisi_sea;
     }
   }
 
@@ -611,7 +692,7 @@
   if (btnToggleLayers && hudLayersBox) {
     btnToggleLayers.addEventListener('click', () => {
       const collapsed = hudLayersBox.classList.toggle('collapsed-mobile');
-      btnToggleLayers.textContent = collapsed ? 'Layers ▾' : 'Layers ▴';
+      btnToggleLayers.textContent = collapsed ? tr('layers_btn_open') : tr('layers_btn_close');
     });
   }
 
@@ -631,13 +712,13 @@
     const sample = bath.sampleAtMeters(mx, my);
     if (!sample) {
       state.hoverSample = null;
-      document.getElementById('snCoords').textContent = 'Land / Shoreline';
+      document.getElementById('snCoords').textContent = tr('sonar_land');
       document.getElementById('snDepth').textContent = '--';
       document.getElementById('snShore').textContent = '--';
       document.getElementById('snTempDo').textContent = '--';
       document.getElementById('snClarity').textContent = '--';
       document.getElementById('snConc').textContent = '--';
-      document.getElementById('snStructure').textContent = 'Click any water spot for fish depth & current advice';
+      document.getElementById('snStructure').textContent = tr('sonar_click_hint');
       return;
     }
 
@@ -645,12 +726,12 @@
     const col = state.limno.getColumnAt(sample.depth, sample.inflowWeight, sample.nwCoolingWeight);
     const conc = Math.round((state.cloudResult?.cloudField[sample.idx] || 0) * 100);
     const turb = state.cloudResult?.turbidityField ? state.cloudResult.turbidityField[sample.idx] : sample.baseTurbidity;
-    const clarityStr = turb >= 0.58 ? 'Foggy Sandy' : turb >= 0.32 ? 'Hazy' : 'Clear';
+    const clarityStr = turb >= 0.58 ? loc('Heavy Sandy Fog') : turb >= 0.32 ? loc('Light Haze') : loc('Clear Water');
 
     document.getElementById('snCoords').textContent = `${sample.lat.toFixed(4)}°N, ${sample.lon.toFixed(4)}°E`;
-    document.getElementById('snDepth').textContent = `${sample.depth.toFixed(1)} m`;
-    document.getElementById('snShore').textContent = `${Math.round(sample.shoreDist)} m`;
-    document.getElementById('snTempDo').textContent = `${col.temp.toFixed(1)}°C · ${col.do.toFixed(1)} mg/L`;
+    document.getElementById('snDepth').textContent = `${sample.depth.toFixed(1)} ${unitM()}`;
+    document.getElementById('snShore').textContent = `${Math.round(sample.shoreDist)} ${unitM()}`;
+    document.getElementById('snTempDo').textContent = `${col.temp.toFixed(1)}°C · ${col.do.toFixed(1)} ${I18N.getLang() === 'ru' ? 'мг/л' : I18N.getLang() === 'ka' ? 'მგ/ლ' : 'mg/L'}`;
     document.getElementById('snClarity').textContent = `${clarityStr} (${Math.round(turb * 100)}%)`;
     document.getElementById('snConc').textContent = `${conc}%`;
 
@@ -663,7 +744,7 @@
     else if (sample.depth > 30) structure = 'Great Basin Deep Trench';
     else if (sample.slope > 0.45) structure = 'Steep Contour Drop-Off';
     else if (sample.hardBottom > 0.6) structure = 'Hard Gravel / Rock Structure';
-    document.getElementById('snStructure').textContent = structure;
+    document.getElementById('snStructure').textContent = loc(structure);
   }
 
   window.addEventListener('mouseup', (e) => {
@@ -738,7 +819,7 @@
     const btn = document.getElementById('btnMobileNavMode');
     if (btn) {
       btn.classList.toggle('active', state.twoFingerNav);
-      btn.textContent = state.twoFingerNav ? '2-Finger Nav' : '1-Finger Pan';
+      btn.textContent = state.twoFingerNav ? tr('mobile_2finger_on') : tr('mobile_1finger_on');
     }
   }
   syncMobileNavMode();
@@ -892,11 +973,11 @@
     state.overrides = { windSpeed: null, windDir: null, forcedSurfTemp: null, seasonHint: null, lightOverride: 'auto' };
     document.getElementById('timeScrub').value = 0;
     document.getElementById('simWind').value = Math.round(state.limno?.liveWindSpeed ?? 8);
-    document.getElementById('simWindVal').textContent = 'Auto';
+    document.getElementById('simWindVal').textContent = tr('sim_auto');
     document.getElementById('simDir').value = state.limno?.liveWindDir ?? 315;
-    document.getElementById('simDirVal').textContent = 'Auto';
+    document.getElementById('simDirVal').textContent = tr('sim_auto');
     document.getElementById('simTemp').value = state.limno?.estSurfTemp ?? 6;
-    document.getElementById('simTempVal').textContent = 'Model';
+    document.getElementById('simTempVal').textContent = tr('sim_model');
     document.getElementById('simLight').value = 'auto';
     document.querySelectorAll('#seasonPresets .preset-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.preset === 'live');
@@ -1054,11 +1135,11 @@
     if (!drawer || !listEl || !toggleBtn) return;
 
     drawer.style.display = state.fiveDayOpen ? 'block' : 'none';
-    toggleBtn.textContent = state.fiveDayOpen ? 'Hide 5-Day ▴' : '5-Day ▾';
+    toggleBtn.textContent = state.fiveDayOpen ? tr('btn_5day_hide') : tr('btn_5day_show');
     if (!state.fiveDayOpen) return;
 
     if (!state.fiveDayWindows || state.fiveDayWindows.length === 0) {
-      listEl.innerHTML = '<div style="font-size:10.5px;color:#94a3b8">Syncing extended 5-day forecast...</div>';
+      listEl.innerHTML = '<div style="font-size:10.5px;color:#94a3b8">...</div>';
       return;
     }
 
@@ -1068,17 +1149,18 @@
       const confClass = day.confidencePct < 55 ? 'conf-pill low' : 'conf-pill';
       const chips = day.windows.map((w) => {
         const chipClass = w.score < 54 ? 'five-day-chip cautious' : 'five-day-chip';
-        const label = day.hasGoodWindow ? `${w.span} · ${w.score}%` : `Best ${w.span} (${w.score}%)`;
-        return `<button type="button" class="${chipClass}" data-offset="${w.offsetHours}" data-mins="${w.timeMinutes}" title="Preview ${day.dayTitle} ${w.span}">${label}</button>`;
+        const bestPre = I18N.getLang() === 'ru' ? 'Пик ' : I18N.getLang() === 'ka' ? 'პიკი ' : 'Best ';
+        const label = day.hasGoodWindow ? `${w.span} · ${w.score}%` : `${bestPre}${w.span} (${w.score}%)`;
+        return `<button type="button" class="${chipClass}" data-offset="${w.offsetHours}" data-mins="${w.timeMinutes}">${label}</button>`;
       }).join('');
       return `
         <div class="five-day-row" style="opacity:${opacity}">
           <div class="five-day-top">
-            <span class="five-day-name">${day.dayTitle}</span>
-            <span class="${confClass}">${day.confidencePct}% Conf (${day.confidenceLabel})</span>
+            <span class="five-day-name">${loc(day.dayTitle)}</span>
+            <span class="${confClass}">${day.confidencePct}% ${loc('Conf')} (${loc(day.confidenceLabel)})</span>
           </div>
           <div class="five-day-chips">${chips}</div>
-          <div class="five-day-summary">${day.summary}</div>
+          <div class="five-day-summary">${loc(day.summary)}</div>
         </div>
       `;
     }).join('');
@@ -1141,20 +1223,20 @@
     const listEl = document.getElementById('savedLogsList');
     if (!listEl) return;
     if (state.fieldLogs.length === 0) {
-      listEl.innerHTML = '<div style="font-size:11px;color:#64748b">No real field experiences logged yet.</div>';
+      listEl.innerHTML = `<div style="font-size:11px;color:#64748b">${tr('no_logs')}</div>`;
       return;
     }
     listEl.innerHTML = state.fieldLogs.slice().reverse().map((lg) => {
-      const spName = window.TbilisiEcology.SPECIES_META[lg.speciesId]?.name || lg.speciesId;
-      const lkName = getLakeCfg(lg.lakeId || 'tbilisi_sea').shortName;
+      const spName = speciesDisplayName(lg.speciesId);
+      const lkName = lakeDisplayName(getLakeCfg(lg.lakeId || 'tbilisi_sea'));
       return `
         <div class="log-item">
           <div class="log-item-main">
-            <strong>[${lkName}] ${spName} · Activity ${lg.activityLevel}/5</strong> (${lg.date})
-            <div class="log-item-meta">${Number(lg.lat).toFixed(4)}°N, ${Number(lg.lon).toFixed(4)}°E · ${lg.startHour}:00–${lg.endHour}:00 · ${CLARITY_LABELS[lg.clarityLevel] || lg.clarityLevel}</div>
+            <strong>[${lkName}] ${spName} · ${lg.activityLevel}/5</strong> (${lg.date})
+            <div class="log-item-meta">${Number(lg.lat).toFixed(4)}°N, ${Number(lg.lon).toFixed(4)}°E · ${lg.startHour}:00–${lg.endHour}:00 · ${loc(CLARITY_LABELS[lg.clarityLevel] || lg.clarityLevel)}</div>
             <div style="color:#94a3b8">${lg.waterCondition}${lg.waterTemp ? ` · ${lg.waterTemp}°C` : ''}${lg.notes ? ` — ${lg.notes}` : ''}</div>
           </div>
-          <button class="btn-ghost btn-del-log" data-id="${lg.id}" type="button" style="font-size:10px;padding:2px 7px">Del</button>
+          <button class="btn-ghost btn-del-log" data-id="${lg.id}" type="button" style="font-size:10px;padding:2px 7px">${tr('btn_del')}</button>
         </div>
       `;
     }).join('');
@@ -1271,6 +1353,23 @@
   resizeCanvas();
   renderer.fitToCanvas();
   loadFieldLogs();
+  I18N.applyDOMTranslations();
+  document.querySelectorAll('#langSwitcher .lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      I18N.setLang(btn.dataset.lang);
+      I18N.applyDOMTranslations();
+      syncMobileNavMode();
+      applyLakeMetadataUI();
+      updateUI();
+      if (state.clickedCoords) {
+        updateProbeReadout(state.clickedCoords.mx, state.clickedCoords.my);
+      } else {
+        updateProbeReadout(1e9, 1e9);
+        document.getElementById('snCoords').textContent = tr('sonar_hover');
+      }
+      renderSavedLogsList();
+    });
+  });
   applyLakeMetadataUI();
   try {
     const saved = localStorage.getItem(SONAR_STORAGE_KEY);

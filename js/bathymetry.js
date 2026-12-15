@@ -400,14 +400,45 @@
             sandyFloor[idx] = 0.10;
             hardBottom[idx] = Math.max(0.12, Math.min(0.95, 0.30 + pierNear * 0.65 + (cLat > 41.7006 ? 0.25 : 0)));
           } else {
-            // Algeti Canyon Reservoir: minimal weeds, rocky steep gorge bluffs, turbid western river inflow
-            const gentleInflowShelf = axisEast < 0.28 && calcD < 5.5 ? Math.max(0, (5.5 - calcD) / 5.5) * 0.22 : 0;
-            reedDensity[idx] = gentleInflowShelf * 0.45;
-            weedDensity[idx] = gentleInflowShelf;
-            weedEdgeScore[idx] = Math.exp(-0.5 * Math.pow((dShore - 28) / 14, 2)) * 0.35; // canyon shelf drop edge
-            baseTurbidity[idx] = Math.max(0.14, Math.min(0.72, 0.17 + infScore * 0.28 + Math.max(0, 0.35 - axisEast) * 0.22));
-            sandyFloor[idx] = axisEast < 0.22 ? 0.35 : 0.08;
-            hardBottom[idx] = Math.max(0.20, Math.min(0.95, Math.max(hard, 0.48 + axisEast * 0.28) * (1 - gentleInflowShelf)));
+            // Algeti Canyon Reservoir: NAPR z=17 flooded delta brush, creek arm shelves, NE islet bay & rocky gorge walls
+            const orthoSample = sampleOrthoVegAt(cLon, cLat);
+            const gentleInflowShelf = axisEast < 0.28 && calcD < 5.5 ? Math.max(0, (5.5 - calcD) / 5.5) * 0.24 : 0;
+            let aReed = gentleInflowShelf * 0.45;
+            let aWeed = gentleInflowShelf;
+            let aEdge = Math.exp(-0.5 * Math.pow((dShore - 28) / 14, 2)) * 0.35;
+
+            if (orthoSample) {
+              if (orthoSample.val === 2) {
+                aReed = Math.max(aReed, 0.86);
+                aWeed = Math.max(aWeed, 0.88);
+              } else if (orthoSample.val === 1) {
+                aWeed = Math.max(aWeed, 0.72);
+              }
+              if (orthoSample.edge > 0.05) {
+                aEdge = Math.max(aEdge, orthoSample.edge * 0.88);
+              }
+            }
+            for (const cp of orthoCoverM) {
+              const dxC = px - cp.x;
+              const dyC = py - cp.y;
+              const maxRC = cp.rM * 1.45;
+              if (Math.abs(dxC) > maxRC || Math.abs(dyC) > maxRC) continue;
+              const dc = Math.hypot(dxC, dyC);
+              if (dc < maxRC) {
+                const w = Math.exp(-0.5 * Math.pow(dc / (cp.rM * 0.65), 2));
+                aReed = Math.max(aReed, cp.reed * w);
+                aWeed = Math.max(aWeed, cp.weed * w);
+                const rim = Math.exp(-0.5 * Math.pow((dc - cp.rM * 0.85) / (cp.rM * 0.28), 2));
+                aEdge = Math.max(aEdge, rim * 0.82);
+              }
+            }
+
+            reedDensity[idx] = Math.max(0, Math.min(0.92, aReed));
+            weedDensity[idx] = Math.max(reedDensity[idx], Math.min(0.94, aWeed));
+            weedEdgeScore[idx] = Math.min(1, aEdge);
+            baseTurbidity[idx] = Math.max(0.14, Math.min(0.76, 0.17 + infScore * 0.30 + Math.max(0, 0.35 - axisEast) * 0.22 + reedDensity[idx] * 0.12));
+            sandyFloor[idx] = axisEast < 0.22 ? 0.38 : 0.10;
+            hardBottom[idx] = Math.max(0.18, Math.min(0.95, Math.max(hard, 0.48 + axisEast * 0.28) * (1 - weedDensity[idx] * 0.55)));
           }
         }
       }

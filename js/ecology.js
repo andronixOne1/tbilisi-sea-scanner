@@ -700,10 +700,10 @@
           const tWeight = light.isTwilight ? 0.78 : light.isNight ? 0.18 : light.lowLightScore * 0.55;
           score = (tWeight * twilightMargin + (1 - tWeight * 0.65) * openBowl) * pikeAvoid * (1 + 0.22 * windw * windActive);
         } else if (isAlgeti) {
-          // Canyon reservoir perch: steep rocky points, creek mouths, and western inflow shelf (no dense littoral weed belt)
-          const shallowPoint = gauss(d, 5.5, 2.8) * (0.40 + 0.55 * hb + 0.36 * sl + 0.30 * inf);
-          const deepPoint = gauss(d, 11.2, 3.6) * (0.35 + 0.60 * hb + 0.38 * sl);
-          const tWeight = light.isTwilight ? 0.85 : light.isNight ? 0.20 : light.lowLightScore * 0.65;
+          // Canyon reservoir perch: stack on rocky points & creek coves at bright day, raiding NAPR delta brush & creek shelves at low light
+          const shallowPoint = gauss(d, 5.2, 2.7) * (0.34 + 0.48 * hb + 0.48 * we + 0.22 * coverPocketScore + 0.34 * sl + 0.30 * inf);
+          const deepPoint = gauss(d, 11.2, 3.6) * (0.34 + 0.60 * hb + 0.38 * sl + 0.16 * we);
+          const tWeight = light.isTwilight ? 0.88 : light.isNight ? 0.20 : light.lowLightScore * 0.68;
           score = (tWeight * shallowPoint + (1 - tWeight * 0.68) * deepPoint) * (1 + 0.24 * windw * windActive);
         } else if (limno.regime === 'winter') {
           const twilightWall = gauss(d, 7.0, 2.5) * (0.30 + 0.64 * we + 0.25 * inf);

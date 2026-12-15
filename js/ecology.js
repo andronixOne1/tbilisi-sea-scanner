@@ -79,14 +79,22 @@
     const afternoonWarmth = (hr >= 11.5 && hr <= 16.0) ? Math.sin(((hr - 11.5) / 4.5) * Math.PI) : 0;
 
     if (lightOverride && lightOverride !== 'auto') {
+      const luxMap = { bright: 0.88, overcast: 0.48, lowlight: 0.20, night: 0.04 };
+      const labelMap = {
+        bright: 'Bright Sun (High Lux)',
+        overcast: 'Neutral / Overcast',
+        lowlight: 'Dim Twilight',
+        night: 'Dark / Night'
+      };
       return {
         phase: lightOverride,
         hr,
+        surfaceLux: luxMap[lightOverride] ?? 0.48,
         isTwilight: lightOverride === 'lowlight',
-        isNight: false,
+        isNight: lightOverride === 'night',
         afternoonWarmth: lightOverride === 'bright' ? 0.8 : 0.2,
-        lowLightScore: lightOverride === 'lowlight' ? 1.0 : lightOverride === 'overcast' ? 0.72 : 0.15,
-        label: lightOverride === 'lowlight' ? 'Dawn / Dusk / Night' : lightOverride === 'overcast' ? 'Overcast Day' : 'Bright Sun'
+        lowLightScore: lightOverride === 'night' ? 0.96 : lightOverride === 'lowlight' ? 1.0 : lightOverride === 'overcast' ? 0.72 : 0.15,
+        label: labelMap[lightOverride] || 'Neutral Light'
       };
     }
 
@@ -97,43 +105,47 @@
       return {
         phase: 'lowlight',
         hr,
+        surfaceLux: 0.22,
         isTwilight: true,
         isNight: false,
         afternoonWarmth: 0,
         lowLightScore: 1.0,
-        label: isDawn ? 'Dawn Feeding Window' : 'Dusk Feeding Window'
+        label: isDawn ? 'Dawn (Dim Light)' : 'Dusk (Dim Light)'
       };
     }
     if (isNight) {
       return {
         phase: 'night',
         hr,
+        surfaceLux: 0.04,
         isTwilight: false,
         isNight: true,
         afternoonWarmth: 0,
-        lowLightScore: 0.92,
-        label: 'Night Low-Light'
+        lowLightScore: 0.94,
+        label: 'Dark / Night'
       };
     }
-    if (cloud >= 0.6) {
+    if (cloud >= 0.55) {
       return {
         phase: 'overcast',
         hr,
+        surfaceLux: Math.max(0.32, 0.62 - cloud * 0.25),
         isTwilight: false,
         isNight: false,
         afternoonWarmth: afternoonWarmth * 0.45,
         lowLightScore: 0.72,
-        label: `Overcast (${limno.liveCloud}%)`
+        label: `Neutral / Overcast (${limno.liveCloud}%)`
       };
     }
     return {
       phase: 'bright',
       hr,
+      surfaceLux: Math.max(0.60, 0.95 - cloud * 0.40),
       isTwilight: false,
       isNight: false,
       afternoonWarmth,
       lowLightScore: 0.18 + cloud * 0.35,
-      label: `Daylight (${limno.liveCloud}% cloud)`
+      label: `Bright Daylight (${limno.liveCloud}% cloud)`
     };
   }
 
@@ -391,9 +403,10 @@
   }
 
   function evaluateSpeciesCloudField(bath, limno, speciesId, options = {}) {
-    const { cols, rows, inside, depth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight, basinFactor, landmarkM } = bath;
+    const { cols, rows, inside, depth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight, basinFactor, baseTurbidity, sandyFloor, landmarkM } = bath;
     const total = cols * rows;
     const raw = new Float32Array(total);
+    const turbidityField = new Float32Array(total);
     const windFields = bath.computeWindFields(limno.liveWindSpeed, limno.liveWindDir);
     const light = getLightContext(limno, options.lightOverride);
     const activity = computeActivityAndSpawning(limno, speciesId, light);
@@ -421,6 +434,16 @@
       const windw = windFields.windward[i];
       const leew = windFields.leeward[i];
       const bFac = basinFactor[i]; // 0 SE -> 1 NW
+      const sandy = sandyFloor ? sandyFloor[i] : 0;
+      const baseTurb = baseTurbidity ? baseTurbidity[i] : 0.18;
+      // Wind waves stir up sandy upper Small Sea and shallow banks
+      const turb = clamp01(baseTurb + windw * windActive * (0.14 + sandy * 0.22) + sandy * windActive * 0.08);
+      turbidityField[i] = turb;
+
+      // Beer-Lambert underwater light intensity at active depth
+      const kd = 0.12 + 0.50 * turb;
+      const opticalDepth = Math.min(d, speciesId === 'perch' ? 9.5 : speciesId === 'zander' ? 11.5 : 8.5);
+      const cellLux = light.surfaceLux * Math.exp(-kd * opticalDepth);
 
       // Evaluate temperature & DO at the bottom / target water layer of this cell
       // In summer stratification, pelagic pike can suspend at thermocline depth over deeper water
@@ -491,17 +514,19 @@
           score = (activeWall * shallowWeedWall + (1 - activeWall * 0.72) * middayHumps) * windBonus;
         }
       } else if (speciesId === 'zander') {
-        // European deep-reservoir Zander: hates thick weeds, strongly shifts shallow in dusk/night/dawn vs deep bluffs in midday
+        // European deep-reservoir Zander: hates thick weeds; in bright clear water retreats deep,
+        // while in foggy sandy water (upper Small Sea) dim underwater lux lets them hunt 5-10m even at midday!
         const weedPenalty = 1.0 - wd * 0.88;
         const cleanOutsideCorridor = Math.exp(-0.5 * Math.pow((sd - 66) / 18, 2));
+        const localDimness = Math.max(light.lowLightScore, clamp01((turb - 0.30) / 0.45));
         const targetZ = limno.regime === 'winter'
-          ? (13.8 - light.lowLightScore * 5.2)
-          : (limno.regime === 'summer_stratified' ? (12.8 - light.lowLightScore * 5.6) : (10.2 - light.lowLightScore * 4.8));
+          ? (13.8 - localDimness * 5.2)
+          : (limno.regime === 'summer_stratified' ? (12.8 - localDimness * 5.6) : (10.2 - localDimness * 4.8));
         const depthBand = gauss(d, targetZ, 3.6);
         const doGuard = colBottom.do < 2.3 ? 0.12 : colBottom.do < 3.4 ? 0.55 : 1.0;
         const windTurbidityBoost = 1 + 0.35 * windw * (0.35 + 0.65 * windActive);
-        const lowLightCorridorBoost = 0.28 + light.lowLightScore * 0.35;
-        const struct = 0.22 + 0.45 * hb + 0.34 * sl + lowLightCorridorBoost * cleanOutsideCorridor + 0.20 * inf;
+        const lowLightCorridorBoost = 0.28 + localDimness * 0.35;
+        const struct = 0.22 + 0.45 * Math.max(hb, sandy * 0.65) + 0.34 * sl + lowLightCorridorBoost * cleanOutsideCorridor + 0.20 * inf;
         score = depthBand * weedPenalty * doGuard * struct * windTurbidityBoost;
       }
 
@@ -521,8 +546,31 @@
           score = score * 0.45 + spawnZone * 0.7;
         }
       } else if (isPassive) {
-        // Passive cold-front lockjaw: predators tighten onto steep slopes & deeper structure
-        score *= (0.72 + 0.48 * Math.max(sl, hb * 0.85));
+        // Passive cold-front lockjaw: predators tighten onto steep slopes, hard bottom, or dim foggy cover
+        const shelterFactor = speciesId === 'zander' ? Math.max(sl, hb * 0.85, sandy * 0.75) : Math.max(sl, hb * 0.85);
+        score *= (0.72 + 0.48 * shelterFactor);
+      }
+
+      // Optical Light Intensity & Water Clarity Ecology (Bergman 1988, Diehl 1988, Pike/Zander studies)
+      if (speciesId === 'perch') {
+        // Visual daylight predator: thrives in bright/neutral clear water, penalized heavily in foggy/dark water
+        const clarityFactor = Math.max(0.24, 1.0 - Math.max(0, turb - 0.28) * 0.88);
+        const luxFactor = light.isNight
+          ? 0.55
+          : (0.45 + 0.72 * clamp01(cellLux / 0.45));
+        score *= clarityFactor * luxFactor;
+      } else if (speciesId === 'zander') {
+        // Low-light tapetum lucidum specialist: thrives in dim underwater lux & foggy sandy upper Small Sea
+        const glarePenalty = cellLux > 0.38 ? Math.max(0.38, 1.0 - (cellLux - 0.38) * 1.15) : 1.0;
+        const fogAdvantage = 1.0 + Math.min(0.68, turb * 0.72) * (light.surfaceLux >= 0.35 ? 1.25 : 0.60);
+        // Sandy transition in foggy upper Small Sea acts as prime daytime Zander refuge under bright/neutral skies
+        const sandyFogBoost = (sandy > 0.30 && light.surfaceLux >= 0.30) ? (1.0 + sandy * 0.48) : 1.0;
+        score *= glarePenalty * fogAdvantage * sandyFogBoost;
+      } else {
+        // Northern Pike: neutral/overcast ambush hunter; uses moderate fog seams (~0.35-0.65) as cover, slight drop in extreme fog/dark
+        const neutralSweetSpot = 0.85 + 0.32 * gauss(cellLux, 0.28, 0.22);
+        const fogAmbush = turb > 0.78 ? 0.86 : (turb >= 0.32 ? 1.0 + (0.68 - Math.abs(turb - 0.48)) * 0.22 : 1.0);
+        score *= neutralSweetSpot * fogAmbush;
       }
 
       raw[i] = clamp01(score * pressMod);
@@ -591,12 +639,13 @@
     }
 
     // Extract Top Live Fishing Area Suggestions (spatial clustering of cloud peaks)
-    const suggestions = extractCloudAreaSuggestions(bath, cloudField, windFields, limno, speciesId, light, landmarkM);
+    const suggestions = extractCloudAreaSuggestions(bath, cloudField, windFields, turbidityField, limno, speciesId, light, landmarkM);
 
     return {
       speciesId,
       meta: SPECIES_META[speciesId],
       cloudField,
+      turbidityField,
       windFields,
       light,
       activity,
@@ -606,7 +655,7 @@
     };
   }
 
-  function extractCloudAreaSuggestions(bath, cloudField, windFields, limno, speciesId, light, landmarkM) {
+  function extractCloudAreaSuggestions(bath, cloudField, windFields, turbidityField, limno, speciesId, light, landmarkM) {
     const { cols, rows, inside, depth, shoreDist, weedEdgeScore, hardBottom, inflowWeight } = bath;
 
     // Collect candidate cells >= 0.56 concentration
@@ -649,7 +698,7 @@
     return chosen.map((p, rankIdx) => {
       const [lon, lat] = bath.toLonLat(p.mx, p.my);
       // Compute cloud patch statistics within 260m around peak
-      let sumD = 0, minD = 99, maxD = 0, sumSd = 0, sumW = 0, sumInf = 0, sumHb = 0, sumWe = 0, cnt = 0;
+      let sumD = 0, minD = 99, maxD = 0, sumSd = 0, sumW = 0, sumInf = 0, sumHb = 0, sumWe = 0, sumTurb = 0, cnt = 0;
       for (let dr = -6; dr <= 6; dr++) {
         for (let dc = -6; dc <= 6; dc++) {
           const rr = p.r + dr, cc = p.c + dc;
@@ -665,6 +714,7 @@
           sumInf += inflowWeight[nIdx];
           sumHb += hardBottom[nIdx];
           sumWe += weedEdgeScore[nIdx];
+          sumTurb += turbidityField ? turbidityField[nIdx] : 0.2;
           cnt++;
         }
       }
@@ -674,6 +724,7 @@
       const avgInf = cnt ? sumInf / cnt : inflowWeight[p.idx];
       const avgHb = cnt ? sumHb / cnt : hardBottom[p.idx];
       const avgWe = cnt ? sumWe / cnt : weedEdgeScore[p.idx];
+      const avgTurb = cnt ? sumTurb / cnt : (turbidityField ? turbidityField[p.idx] : 0.2);
 
       // Find nearest named landmark
       let nearestLm = landmarkM[0];
@@ -697,6 +748,15 @@
           : 'Moderate Drift';
 
       const reasons = [];
+      if (avgTurb >= 0.55) {
+        reasons.push(speciesId === 'zander'
+          ? (light.surfaceLux >= 0.35
+            ? 'foggy sandy water dims glare for daytime Zander hunting'
+            : 'foggy sandy transition & canal seam')
+          : 'foggy-to-clear optical transition seam');
+      } else if (speciesId === 'perch' && avgTurb < 0.30) {
+        reasons.push(`clear high-visibility water (${light.label})`);
+      }
       if (avgInf > 0.35) reasons.push('oxygenated river inflow seam');
       if (avgWe > 0.45 && speciesId !== 'zander') reasons.push('40–50m outside weed ambush edge');
       if (speciesId === 'zander' && avgHb > 0.55) reasons.push('clean weed-free gravel/rock contour');
@@ -742,12 +802,17 @@
     const sample = bath.sampleAtMeters(mx, my);
     if (!sample || !limno || !cloudResult) return null;
 
-    const { idx, depth: bottomDepth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight } = sample;
+    const { idx, depth: bottomDepth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight, sandyFloor } = sample;
     const windw = cloudResult.windFields.windward[idx] || 0;
     const leew = cloudResult.windFields.leeward[idx] || 0;
     const speciesId = cloudResult.speciesId;
     const light = cloudResult.light;
     const concPct = Math.round((cloudResult.cloudField[idx] || 0) * 100);
+    const localTurbidity = cloudResult.turbidityField ? cloudResult.turbidityField[idx] : (sample.baseTurbidity || 0.2);
+    const turbidityPct = Math.round(localTurbidity * 100);
+    const waterClarityLabel = localTurbidity >= 0.58
+      ? (sandyFloor > 0.4 ? 'Foggy Sandy Silt' : 'Turbid / Stained')
+      : localTurbidity >= 0.32 ? 'Moderate Haze' : 'Clear Water';
 
     // Cold wind current & thermocline tilt physics
     const airChill = Math.max(0, limno.estSurfTemp - limno.curAirTemp);
@@ -904,6 +969,9 @@
 
     const [lon, lat] = bath.toLonLat(mx, my);
     const surfCol = getSpotColumnAt(0.5);
+    const targetDepthZ = bestSlice ? bestSlice.z : bottomDepth;
+    const localLux = light.surfaceLux * Math.exp(-(0.12 + 0.50 * localTurbidity) * Math.min(18, targetDepthZ));
+    const underwaterLuxLabel = localLux >= 0.45 ? 'Bright Underwater' : localLux >= 0.16 ? 'Neutral / Diffused' : localLux >= 0.05 ? 'Dim / Shaded' : 'Dark Low-Lux';
 
     // Depth-specific lure/tactic advice
     let depthAdvice = '';
@@ -928,6 +996,9 @@
       bottomDepth: Number(bottomDepth.toFixed(1)),
       shoreDistM: Math.round(shoreDist),
       concPct,
+      turbidityPct,
+      waterClarityLabel,
+      underwaterLuxLabel,
       surfTemp: Number(surfCol.temp.toFixed(1)),
       targetTemp: bestSlice ? Number(bestSlice.temp.toFixed(1)) : Number(surfCol.temp.toFixed(1)),
       targetDO: bestSlice ? Number(bestSlice.do.toFixed(1)) : Number(surfCol.do.toFixed(1)),

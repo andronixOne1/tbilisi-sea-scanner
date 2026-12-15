@@ -93,17 +93,13 @@
   function createMapRenderer(canvas, bath) {
     const ctx = canvas.getContext('2d');
     const contourLevels = [2, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40];
-    const contours = extractContours(
-      bath.depth, bath.inside, bath.cols, bath.rows,
-      contourLevels, bath.x0, bath.y1, bath.cellW, bath.cellH
-    );
+    let contours = {};
 
     // Build offscreen bathymetry raster canvas
     const bathyCanvas = document.createElement('canvas');
     bathyCanvas.width = bath.cols;
     bathyCanvas.height = bath.rows;
     const bCtx = bathyCanvas.getContext('2d');
-    const bImg = bCtx.createImageData(bath.cols, bath.rows);
 
     // Build offscreen 15-50m perimeter weed belt raster canvas
     const weedCanvas = document.createElement('canvas');
@@ -115,20 +111,12 @@
     for (let i = 0; i < bath.cols * bath.rows; i++) {
       const off = i * 4;
       if (!bath.inside[i]) {
-        bImg.data[off + 3] = 0;
         wImg.data[off + 3] = 0;
         continue;
       }
-      const [r, g, b, a] = lerpColorStops(BATHY_STOPS, bath.depth[i]);
-      bImg.data[off] = r;
-      bImg.data[off + 1] = g;
-      bImg.data[off + 2] = b;
-      bImg.data[off + 3] = a;
-
       const wd = bath.weedDensity[i];
       const we = bath.weedEdgeScore[i];
       if (wd > 0.05 || we > 0.25) {
-        // Emerald-olive vegetative belt + bright chartreuse highlight on 40-50m outside edge
         const isEdge = we > 0.55;
         wImg.data[off] = isEdge ? 132 : 34;
         wImg.data[off + 1] = isEdge ? 204 : 165;
@@ -136,14 +124,40 @@
         wImg.data[off + 3] = Math.min(200, Math.round((wd * 0.55 + we * 0.35) * 185));
       }
     }
-    bCtx.putImageData(bImg, 0, 0);
     wCtx.putImageData(wImg, 0, 0);
 
-    // Offscreen variable-opacity concentration cloud canvas (updated whenever species/weather changes)
+    function refreshBathymetry() {
+      contours = extractContours(
+        bath.depth, bath.inside, bath.cols, bath.rows,
+        contourLevels, bath.x0, bath.y1, bath.cellW, bath.cellH
+      );
+      const bImg = bCtx.createImageData(bath.cols, bath.rows);
+      for (let i = 0; i < bath.cols * bath.rows; i++) {
+        const off = i * 4;
+        if (!bath.inside[i]) {
+          bImg.data[off + 3] = 0;
+          continue;
+        }
+        const [r, g, b, a] = lerpColorStops(BATHY_STOPS, bath.depth[i]);
+        bImg.data[off] = r;
+        bImg.data[off + 1] = g;
+        bImg.data[off + 2] = b;
+        bImg.data[off + 3] = a;
+      }
+      bCtx.putImageData(bImg, 0, 0);
+    }
+    refreshBathymetry();
+
+    // Offscreen variable-opacity concentration cloud canvas & sandy-fog water clarity canvas
     const cloudCanvas = document.createElement('canvas');
     cloudCanvas.width = bath.cols;
     cloudCanvas.height = bath.rows;
     const cCtx = cloudCanvas.getContext('2d');
+
+    const fogCanvas = document.createElement('canvas');
+    fogCanvas.width = bath.cols;
+    fogCanvas.height = bath.rows;
+    const fCtx = fogCanvas.getContext('2d');
 
     // View camera state (center mx, my and zoom pixels-per-meter)
     const view = {
@@ -186,19 +200,32 @@
     }
 
     function updateCloudTexture(cloudResult) {
-      const { cloudField, meta } = cloudResult;
+      const { cloudField, turbidityField, meta } = cloudResult;
       const img = cCtx.createImageData(bath.cols, bath.rows);
+      const fImg = fCtx.createImageData(bath.cols, bath.rows);
       for (let i = 0; i < cloudField.length; i++) {
-        const val = cloudField[i];
-        if (!bath.inside[i] || val <= 0.01) continue;
-        const [r, g, b, a] = lerpColorStops(meta.cloudColorStops, val);
+        if (!bath.inside[i]) continue;
         const off = i * 4;
-        img.data[off] = r;
-        img.data[off + 1] = g;
-        img.data[off + 2] = b;
-        img.data[off + 3] = a;
+        const val = cloudField[i];
+        if (val > 0.01) {
+          const [r, g, b, a] = lerpColorStops(meta.cloudColorStops, val);
+          img.data[off] = r;
+          img.data[off + 1] = g;
+          img.data[off + 2] = b;
+          img.data[off + 3] = a;
+        }
+        const turb = turbidityField ? turbidityField[i] : 0;
+        if (turb > 0.32) {
+          // Subtle warm sandy-silty haze over foggy water (peaks in upper Small Sea)
+          const hazeStrength = Math.min(1, (turb - 0.32) / 0.55);
+          fImg.data[off] = 214;
+          fImg.data[off + 1] = 186;
+          fImg.data[off + 2] = 132;
+          fImg.data[off + 3] = Math.round(hazeStrength * 145);
+        }
       }
       cCtx.putImageData(img, 0, 0);
+      fCtx.putImageData(fImg, 0, 0);
     }
 
     function clipShorelinePath(context) {
@@ -275,11 +302,19 @@
         ctx.fillRect(bx0, by0, bw, bh);
       }
 
-      // 3. 15-50m Perimeter Weed Belt layer
+      // 3. 15-50m Perimeter Weed Belt & Sandy-Water Fog Clarity layers
       if (layers.weeds) {
         ctx.save();
         ctx.globalAlpha = 0.72;
         ctx.drawImage(weedCanvas, bx0, by0, bw, bh);
+        ctx.restore();
+      }
+
+      if (layers.fog) {
+        ctx.save();
+        ctx.filter = `blur(${Math.max(2, Math.round(view.zoom * 22))}px)`;
+        ctx.globalAlpha = 0.72;
+        ctx.drawImage(fogCanvas, bx0, by0, bw, bh);
         ctx.restore();
       }
 
@@ -562,6 +597,7 @@
       fitToCanvas,
       worldToScreen,
       screenToWorld,
+      refreshBathymetry,
       updateCloudTexture,
       render
     };

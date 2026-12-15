@@ -28,6 +28,7 @@
     layers: {
       clouds: true,
       weeds: true,
+      fog: true,
       contours: true,
       bathymetry: true,
       wind: true,
@@ -165,6 +166,7 @@
       <div class="spot-current-box">
         <strong>${sp.currentEffectLabel}:</strong> ${sp.currentNarrative}
       </div>
+      <div class="spot-advice" style="margin-bottom:5px"><strong>Optics &amp; Clarity:</strong> ${sp.waterClarityLabel} (${sp.turbidityPct}% turbidity) · ${sp.underwaterLuxLabel} at ${sp.bestZ}m.</div>
       <div class="spot-advice"><strong>Rig &amp; Depth Advice:</strong> ${sp.depthAdvice}</div>
     `;
   }
@@ -344,6 +346,7 @@
   const layerMap = {
     chkClouds: 'clouds',
     chkWeeds: 'weeds',
+    chkFog: 'fog',
     chkContours: 'contours',
     chkBathy: 'bathymetry',
     chkWind: 'wind',
@@ -436,23 +439,28 @@
       document.getElementById('snDepth').textContent = '--';
       document.getElementById('snShore').textContent = '--';
       document.getElementById('snTempDo').textContent = '--';
+      document.getElementById('snClarity').textContent = '--';
       document.getElementById('snConc').textContent = '--';
-      document.getElementById('snStructure').textContent = 'Hover over water for sonar telemetry';
+      document.getElementById('snStructure').textContent = 'Click any water spot for fish depth & current advice';
       return;
     }
 
     state.hoverSample = { ...sample, mx, my };
     const col = state.limno.getColumnAt(sample.depth, sample.inflowWeight, sample.nwCoolingWeight);
     const conc = Math.round((state.cloudResult?.cloudField[sample.idx] || 0) * 100);
+    const turb = state.cloudResult?.turbidityField ? state.cloudResult.turbidityField[sample.idx] : sample.baseTurbidity;
+    const clarityStr = turb >= 0.58 ? 'Foggy Sandy' : turb >= 0.32 ? 'Hazy' : 'Clear';
 
     document.getElementById('snCoords').textContent = `${sample.lat.toFixed(4)}°N, ${sample.lon.toFixed(4)}°E`;
     document.getElementById('snDepth').textContent = `${sample.depth.toFixed(1)} m`;
     document.getElementById('snShore').textContent = `${Math.round(sample.shoreDist)} m`;
     document.getElementById('snTempDo').textContent = `${col.temp.toFixed(1)}°C · ${col.do.toFixed(1)} mg/L`;
+    document.getElementById('snClarity').textContent = `${clarityStr} (${Math.round(turb * 100)}%)`;
     document.getElementById('snConc').textContent = `${conc}%`;
 
     let structure = 'Open Pelagic Basin';
-    if (sample.inflowWeight > 0.35) structure = 'Oxygenated River Inflow Plume';
+    if (sample.sandyFloor > 0.45) structure = 'Upper Small Sea (Foggy Sandy Floor)';
+    else if (sample.inflowWeight > 0.35) structure = 'Oxygenated River Inflow Plume';
     else if (sample.weedDensity > 0.35) structure = '15–50m Perimeter Weed Belt';
     else if (sample.weedEdgeScore > 0.55) structure = '40–50m Outside Weed Edge';
     else if (sample.shoreDist >= 52 && sample.shoreDist <= 82) structure = 'Clean Outside-Weed Corridor';
@@ -677,6 +685,98 @@
     });
   });
 
+  // Unified Sonar Depth Overlay (CSV / Deeper / GPX merge into single map)
+  const SONAR_STORAGE_KEY = 'tbilisi_custom_sonar_v1';
+
+  function parseSonarFileText(text, filename = '') {
+    const pts = [];
+    const lower = filename.toLowerCase();
+    if (lower.endsWith('.gpx') || text.includes('<gpx')) {
+      const regex = /<(?:trkpt|wpt)\b[^>]*lat=["']([^"']+)["'][^>]*lon=["']([^"']+)["'][^>]*>([\s\S]*?)<\/(?:trkpt|wpt)>/gi;
+      let match;
+      while ((match = regex.exec(text)) !== null) {
+        const lat = parseFloat(match[1]);
+        const lon = parseFloat(match[2]);
+        const body = match[3] || '';
+        const dm = body.match(/<(?:depth|gpxtpx:depth|WaterDepth)[^>]*>([^<]+)</i);
+        const em = body.match(/<ele>([^<]+)</i);
+        const depthVal = dm ? parseFloat(dm[1]) : (em ? Math.abs(parseFloat(em[1])) : NaN);
+        if (Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(depthVal) && depthVal > 0.1 && depthVal < 55) {
+          pts.push({ lat, lon, depth: depthVal });
+        }
+      }
+      return pts;
+    }
+
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length === 0) return pts;
+    const sep = lines[0].includes(';') ? ';' : ',';
+    const header = lines[0].toLowerCase().split(sep).map((s) => s.trim().replace(/^"|"$/g, ''));
+    let latIdx = header.findIndex((h) => h.includes('lat'));
+    let lonIdx = header.findIndex((h) => h.includes('lon') || h.includes('lng'));
+    let depIdx = header.findIndex((h) => h.includes('depth') || h.includes('dep'));
+    const hasHeader = latIdx >= 0 && lonIdx >= 0 && depIdx >= 0;
+    if (!hasHeader) {
+      latIdx = 0; lonIdx = 1; depIdx = 2;
+    }
+
+    const startRow = hasHeader ? 1 : 0;
+    for (let i = startRow; i < lines.length; i++) {
+      const cols = lines[i].split(sep).map((s) => parseFloat(s.trim().replace(/^"|"$/g, '')));
+      if (cols.length < 3) continue;
+      const lat = cols[latIdx];
+      const lon = cols[lonIdx];
+      const depthVal = Math.abs(cols[depIdx]);
+      if (Number.isFinite(lat) && Number.isFinite(lon) && Number.isFinite(depthVal) && depthVal > 0.1 && depthVal < 55) {
+        pts.push({ lat, lon, depth: depthVal });
+      }
+    }
+    return pts;
+  }
+
+  function applyUnifiedSonarPoints(pts, persist = true) {
+    const blended = bath.blendSonarPoints(pts);
+    renderer.refreshBathymetry();
+    const statusEl = document.getElementById('sonarMergeStatus');
+    const clearEl = document.getElementById('btnClearSonar');
+    if (blended > 0) {
+      statusEl.textContent = `Unified Map + ${blended} Sonar Pts`;
+      clearEl.style.display = 'inline-block';
+      if (persist) {
+        try { localStorage.setItem(SONAR_STORAGE_KEY, JSON.stringify(pts.slice(0, 4000))); } catch (_) {}
+      }
+    } else {
+      statusEl.textContent = 'Base Basin + 3 Flooded Lakes';
+      clearEl.style.display = 'none';
+      if (persist) {
+        try { localStorage.removeItem(SONAR_STORAGE_KEY); } catch (_) {}
+      }
+    }
+    recomputeModel();
+  }
+
+  const sonarInput = document.getElementById('sonarFileInput');
+  document.getElementById('btnImportSonar').addEventListener('click', () => sonarInput.click());
+  sonarInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const pts = parseSonarFileText(String(reader.result || ''), file.name);
+      if (pts.length > 0) {
+        applyUnifiedSonarPoints(pts, true);
+      } else {
+        document.getElementById('sonarMergeStatus').textContent = 'No valid lat/lon/depth points found';
+      }
+      sonarInput.value = '';
+    };
+    reader.readAsText(file);
+  });
+
+  document.getElementById('btnClearSonar').addEventListener('click', () => {
+    applyUnifiedSonarPoints([], true);
+  });
+
   // Animation loop for smooth wind drift streamlines & cloud highlight pulse
   let lastTs = 0;
   function animate(ts) {
@@ -703,6 +803,18 @@
   // Boot
   resizeCanvas();
   renderer.fitToCanvas();
+  try {
+    const saved = localStorage.getItem(SONAR_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        bath.blendSonarPoints(parsed);
+        renderer.refreshBathymetry();
+        document.getElementById('sonarMergeStatus').textContent = `Unified Map + ${parsed.length} Sonar Pts`;
+        document.getElementById('btnClearSonar').style.display = 'inline-block';
+      }
+    }
+  } catch (_) {}
   recomputeModel();
   syncLiveWeather();
   setInterval(syncLiveWeather, 15 * 60 * 1000); // auto-update every 15 min

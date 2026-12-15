@@ -61,8 +61,12 @@
               <span>15–50m Weed Edge</span>
             </div>
             <div class="swatch-item">
+              <span class="swatch-box" style="background:rgba(214,186,132,0.75)"></span>
+              <span>Sandy Fog</span>
+            </div>
+            <div class="swatch-item">
               <span class="swatch-box" style="background:#0f5496"></span>
-              <span>Depth 0–45m</span>
+              <span>0–45m</span>
             </div>
           </div>
         </div>
@@ -85,6 +89,7 @@
           <div class="hud-layers-body">
             <label class="layer-toggle"><input type="checkbox" id="chkClouds" checked /> Concentration Clouds</label>
             <label class="layer-toggle"><input type="checkbox" id="chkWeeds" checked /> 15–50m Weed Belt</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkFog" checked /> Sandy Fog &amp; Clarity</label>
             <label class="layer-toggle"><input type="checkbox" id="chkContours" checked /> Depth Contours</label>
             <label class="layer-toggle"><input type="checkbox" id="chkBathy" checked /> C-MAP Depth Shading</label>
             <label class="layer-toggle"><input type="checkbox" id="chkWind" checked /> Wind Drift Arrows</label>
@@ -110,6 +115,7 @@
             <span class="sonar-k">Depth</span><span class="sonar-v" id="snDepth">--</span>
             <span class="sonar-k">Shore Dist</span><span class="sonar-v" id="snShore">--</span>
             <span class="sonar-k">Temp / DO</span><span class="sonar-v" id="snTempDo">--</span>
+            <span class="sonar-k">Clarity</span><span class="sonar-v" id="snClarity">--</span>
             <span class="sonar-k">Cloud Conc.</span><span class="sonar-v" id="snConc">--</span>
           </div>
           <div class="sonar-zone" id="snStructure">Click any water spot for fish depth &amp; current advice</div>
@@ -277,11 +283,23 @@
             <div class="sim-field">
               <label><span>Light Window</span></label>
               <select id="simLight" class="sim-select">
-                <option value="auto">Auto (Local Time + Cloud)</option>
-                <option value="lowlight">Dawn / Dusk (Low Light)</option>
-                <option value="overcast">Overcast Day</option>
-                <option value="bright">Bright Midday Sun</option>
+                <option value="auto">Auto (Time + Cloud)</option>
+                <option value="bright">Bright Sun (High Lux)</option>
+                <option value="overcast">Neutral / Overcast</option>
+                <option value="lowlight">Dim Twilight (Dawn/Dusk)</option>
+                <option value="night">Dark / Night (Low Lux)</option>
               </select>
+            </div>
+          </div>
+          <div class="scrub-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div>
+              <div style="font-size:10.5px;font-weight:700;color:#cbd5e1">Unified Depth Overlay</div>
+              <div style="font-size:9.5px;color:#64748b" id="sonarMergeStatus">Base Basin + 3 Flooded Lakes</div>
+            </div>
+            <div style="display:flex;gap:5px">
+              <input type="file" id="sonarFileInput" accept=".csv,.txt,.gpx" style="display:none" />
+              <button class="btn-ghost" id="btnImportSonar" type="button" style="font-size:10.5px;padding:4px 8px">Merge CSV/GPX</button>
+              <button class="btn-ghost" id="btnClearSonar" type="button" style="font-size:10.5px;padding:4px 8px;display:none">Reset Map</button>
             </div>
           </div>
         </section>

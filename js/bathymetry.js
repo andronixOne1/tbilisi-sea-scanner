@@ -99,6 +99,8 @@
     const inflowWeight = new Float32Array(total);
     const nwCoolingWeight = new Float32Array(total);
     const basinFactor = new Float32Array(total); // 0 = SE Samgori, 1 = NW Great Basin
+    const baseTurbidity = new Float32Array(total); // 0 = crystal clear, 1 = persistent sandy foggy water
+    const sandyFloor = new Float32Array(total); // 1 = sandy/silty floor (upper half of smaller sea)
 
     for (let r = 0; r < rows; r++) {
       // Row 0 = north (max Y), Row rows-1 = south (min Y) for canvas Y-down consistency
@@ -187,25 +189,100 @@
         const edgeDist = Math.abs(dShore - 47);
         weedEdgeScore[idx] = Math.exp(-0.5 * Math.pow(edgeDist / 9.5, 2)) * (0.55 + 0.45 * rockSuppress);
 
-        // Clean hard bottom decreases inside dense weeds
-        hardBottom[idx] = Math.max(0.05, Math.min(1, hard * (1 - wDens * 0.78)));
+        // Clean hard bottom decreases inside dense weeds & on soft sandy silt
+        const [, cellLat] = toLonLat(px, py);
+        // Upper half of smaller SE sea (south of canal ~41.7258 down to ~41.7196): sandy floor + persistent foggy water
+        const inUpperSmallSea = cellLat <= 41.7262 && cellLat >= 41.7186 && px > 1800;
+        let sandy = 0;
+        if (inUpperSmallSea) {
+          // Peaks smoothly across 41.7200..41.7250, tapering into canal and lower Samgori
+          const upperBand = Math.max(0, Math.min(1, (cellLat - 41.7186) / 0.0018)) *
+                            Math.max(0, Math.min(1, (41.7264 - cellLat) / 0.0014));
+          sandy = upperBand * 0.92;
+        }
+        sandyFloor[idx] = sandy;
+
+        // Persistent turbidity: foggy sandy water in upper Small Sea (~0.72-0.88), mild haze near inflows, clear rocky main sea (~0.14-0.24)
+        const mainClear = 0.14 + (1 - axisNW) * 0.08 + Math.exp(-dShore / 40) * 0.06;
+        const inflowHaze = infScore * 0.22;
+        const sandyFog = sandy * 0.72;
+        baseTurbidity[idx] = Math.max(0.10, Math.min(0.95, mainClear + inflowHaze + sandyFog));
+
+        hardBottom[idx] = Math.max(0.05, Math.min(1, hard * (1 - wDens * 0.78) * (1 - sandy * 0.55)));
       }
     }
 
-    // Compute local bathymetric slope (depth gradient m per 100m)
-    for (let r = 1; r < rows - 1; r++) {
-      for (let c = 1; c < cols - 1; c++) {
-        const idx = r * cols + c;
-        if (!inside[idx]) continue;
-        const dL = inside[idx - 1] ? depth[idx - 1] : 0;
-        const dR = inside[idx + 1] ? depth[idx + 1] : 0;
-        const dU = inside[idx - cols] ? depth[idx - cols] : 0;
-        const dD = inside[idx + cols] ? depth[idx + cols] : 0;
-        const gx = (dR - dL) / (2 * cellW);
-        const gy = (dU - dD) / (2 * cellH);
-        // m depth change per 50m horizontal
-        slope[idx] = Math.min(1, (Math.hypot(gx, gy) * 50) / 8.0);
+    const baseDepthSnapshot = new Float32Array(depth);
+    let customSonarCount = 0;
+
+    function recomputeSlopes() {
+      for (let r = 1; r < rows - 1; r++) {
+        for (let c = 1; c < cols - 1; c++) {
+          const idx = r * cols + c;
+          if (!inside[idx]) continue;
+          const dL = inside[idx - 1] ? depth[idx - 1] : 0;
+          const dR = inside[idx + 1] ? depth[idx + 1] : 0;
+          const dU = inside[idx - cols] ? depth[idx - cols] : 0;
+          const dD = inside[idx + cols] ? depth[idx + cols] : 0;
+          const gx = (dR - dL) / (2 * cellW);
+          const gy = (dU - dD) / (2 * cellH);
+          slope[idx] = Math.min(1, (Math.hypot(gx, gy) * 50) / 8.0);
+        }
       }
+    }
+    recomputeSlopes();
+
+    // Seamlessly blend imported sonar points [{lat, lon, depth}] into the unified map via IDW
+    function blendSonarPoints(points) {
+      depth.set(baseDepthSnapshot);
+      customSonarCount = 0;
+      if (!points || points.length === 0) {
+        recomputeSlopes();
+        return 0;
+      }
+      const ptsM = [];
+      for (const p of points) {
+        if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon) || !Number.isFinite(p.depth)) continue;
+        if (p.depth <= 0.1 || p.depth > 55) continue;
+        const [mx, my] = toMeters(p.lon, p.lat);
+        ptsM.push({ x: mx, y: my, d: p.depth });
+      }
+      if (ptsM.length === 0) {
+        recomputeSlopes();
+        return 0;
+      }
+      customSonarCount = ptsM.length;
+      const influenceR = 175;
+      const rSqMax = influenceR * influenceR;
+
+      for (let r = 0; r < rows; r++) {
+        const py = y1 - (r + 0.5) * cellH;
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          if (!inside[idx]) continue;
+          const px = x0 + (c + 0.5) * cellW;
+          let wSum = 0;
+          let dSum = 0;
+          let maxW = 0;
+          for (let k = 0; k < ptsM.length; k++) {
+            const dx = px - ptsM[k].x;
+            const dy = py - ptsM[k].y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq > rSqMax) continue;
+            const w = 1 / (dSq + 180);
+            wSum += w;
+            dSum += w * ptsM[k].d;
+            if (w > maxW) maxW = w;
+          }
+          if (wSum > 0) {
+            const sonarDepth = dSum / wSum;
+            const blendAlpha = Math.min(0.95, Math.sqrt(maxW * 260));
+            depth[idx] = Math.max(0.4, Math.min(48, depth[idx] * (1 - blendAlpha) + sonarDepth * blendAlpha));
+          }
+        }
+      }
+      recomputeSlopes();
+      return customSonarCount;
     }
 
     // Compute shoreline wind fetch helper given wind vector (blowing FROM windDirDeg)
@@ -260,7 +337,9 @@
         hardBottom: hardBottom[idx],
         inflowWeight: inflowWeight[idx],
         nwCoolingWeight: nwCoolingWeight[idx],
-        basinFactor: basinFactor[idx]
+        basinFactor: basinFactor[idx],
+        baseTurbidity: baseTurbidity[idx],
+        sandyFloor: sandyFloor[idx]
       };
     }
 
@@ -269,6 +348,9 @@
       polyM, landmarkM,
       inside, shoreDist, depth, slope, weedDensity, weedEdgeScore,
       hardBottom, shoreNx, shoreNy, inflowWeight, nwCoolingWeight, basinFactor,
+      baseTurbidity, sandyFloor,
+      getCustomSonarCount: () => customSonarCount,
+      blendSonarPoints,
       toMeters, toLonLat, cellToMeters, metersToGrid, sampleAtMeters, computeWindFields
     };
   }

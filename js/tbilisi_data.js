@@ -69,6 +69,17 @@
         desc: 'Gradually sloping northern shoreline with gravel bars and flooded contours; warms fastest in spring sun.'
       },
       {
+        id: 'ilguni_basin',
+        name: 'Ilguni Central Flooded Basin',
+        shortName: 'Central Deep Basin (28-34m)',
+        type: 'trench',
+        lon: 44.8445,
+        lat: 41.7510,
+        radiusM: 680,
+        depthBonus: 8.5,
+        desc: 'Former Ilguni salt-lake depression; clear 28–34m basin flanked by rocky bluffs and central offshore humps.'
+      },
+      {
         id: 'central_humps',
         name: 'Central Offshore Humps',
         shortName: 'Offshore Humps (7-11m)',
@@ -92,23 +103,35 @@
       },
       {
         id: 'narrows',
-        name: 'Varketili / Lilo Narrows',
-        shortName: 'Central Narrows',
+        name: 'Varketili / Lilo Connecting Canal',
+        shortName: 'Canal Narrows',
         type: 'narrows',
-        lon: 44.8798,
+        lon: 44.8805,
         lat: 41.7266,
-        radiusM: 320,
-        desc: '290m constriction linking Great Basin and Samgori Basin; concentrates moving baitfish and wind-driven flow.'
+        radiusM: 310,
+        depthBonus: -2.0,
+        desc: 'Narrow canal/strait linking the clear Great Basin to the smaller SE basin; key optical fog-to-clear ambush seam.'
+      },
+      {
+        id: 'sandy_fog_zone',
+        name: 'Upper Small Sea (Sandy Fog Zone)',
+        shortName: 'Sandy Foggy Basin',
+        type: 'sandy_fog',
+        lon: 44.8858,
+        lat: 41.7224,
+        radiusM: 480,
+        depthBonus: -4.2,
+        desc: 'Upper half of the smaller sea with a sandy floor and persistently foggy/turbid water; dims midday light for Zander & Pike.'
       },
       {
         id: 'samgori_basin',
-        name: 'SE Samgori Small Basin',
-        shortName: 'Samgori Basin',
+        name: 'Lower Small Sea (Samgori Deep)',
+        shortName: 'Lower Samgori Basin',
         type: 'basin',
-        lon: 44.8875,
-        lat: 41.7205,
-        radiusM: 550,
-        desc: 'Shallower southeastern basin (8-21m) that warms earlier in spring and holds steep riprap near the dam.'
+        lon: 44.8888,
+        lat: 41.7182,
+        radiusM: 420,
+        desc: 'Lower half of the smaller sea (12–21m) transitioning from sandy silt toward firmer stone/riprap near the dam.'
       },
       {
         id: 'dam_wall',

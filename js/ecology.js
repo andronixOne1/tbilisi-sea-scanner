@@ -460,7 +460,11 @@
       reasons.push(`Calibrated by ${logCal.matchedCount} real field log${logCal.matchedCount > 1 ? 's' : ''} (${fmtSign(logCal.delta)}%).`);
     }
     if ((limno.inflowSurge || 0) >= 0.30) {
-      reasons.push(`Active Aragvi/Iori discharge surge (${limno.aragviM3s} + ${limno.ioriM3s} m³/s) strengthens inflow bait seams.`);
+      if (limno.isCreekFed) {
+        reasons.push(`Rain and creek runoff inflow (+${Math.round((limno.inflowSurge || 0) * 100)}%) stirs shoreline bait seams.`);
+      } else {
+        reasons.push(`Active ${limno.riverAName || 'Aragvi'}/${limno.riverBName || 'Iori'} discharge surge (${limno.aragviM3s} + ${limno.ioriM3s} m³/s) strengthens inflow bait seams.`);
+      }
     }
     if ((limno.rain72h || 0) >= 4.0) {
       reasons.push(`${limno.rain72h}mm 72h rainfall adds nearshore runoff stain.`);

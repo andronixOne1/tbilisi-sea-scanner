@@ -264,6 +264,11 @@
 
       if (mode === 'osm') {
         drawPass((x, y, zoom) => `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`, 0.78);
+      } else if (mode === 'napr') {
+        // Official Georgia NAPR High-Resolution Aerial Orthophoto (maps.gov.ge) + Esri road & place labels
+        drawPass((x, y, zoom) => `https://nt0.napr.gov.ge/NGCache?x=${x}&y=${y}&z=${zoom}&l=ORTHO_GEORGIA_4`, 0.88);
+        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${zoom}/${y}/${x}`, 0.78);
+        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${zoom}/${y}/${x}`, 0.88);
       } else {
         // Satellite (Esri World Imagery) + keyless Esri road & place labels
         drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`, 0.80);
@@ -815,7 +820,11 @@
         ctx.fillStyle = 'rgba(203, 213, 225, 0.68)';
         ctx.font = '500 9px Inter, system-ui, sans-serif';
         ctx.fillText(
-          baseMapMode === 'osm' ? 'Map: © OpenStreetMap' : 'Imagery & Labels: Esri',
+          baseMapMode === 'osm'
+            ? 'Map: © OpenStreetMap'
+            : baseMapMode === 'napr'
+              ? 'Orthophoto: NAPR (maps.gov.ge) · Labels: Esri'
+              : 'Imagery & Labels: Esri',
           barPx + 44,
           h - 21
         );

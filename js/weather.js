@@ -110,7 +110,8 @@
           { id: 'center', name: 'Center (Over Water)', lat: center.lat, lon: center.lon },
           { id: 'se', name: 'SE / Samgori', lat: 41.721, lon: 44.885 }
         ];
-    const rivers = (lake && lake.floodRivers)
+    const isCreekFed = lake && lake.floodRivers === null;
+    const rivers = (!isCreekFed && lake && lake.floodRivers)
       ? lake.floodRivers
       : { a: { name: 'Aragvi', lat: 41.83, lon: 44.74 }, b: { name: 'Iori', lat: 41.80, lon: 45.05 } };
 
@@ -127,18 +128,22 @@
     let currentIndex = times.findIndex((t) => t.startsWith(curTimeStr));
     if (currentIndex < 0) currentIndex = Math.max(0, times.length - 72);
 
-    // Non-blocking parallel spatial stations + GloFAS river inflow discharge
+    // Non-blocking parallel spatial stations + GloFAS river inflow discharge (for river-fed reservoirs)
     let stations = [];
-    let riverDischarge = { isLive: false, riverAName: rivers.a.name, riverBName: rivers.b.name, aragvi: null, iori: null };
+    let riverDischarge = isCreekFed
+      ? { isLive: false, isCreekFed: true, riverAName: 'Spring', riverBName: 'Runoff Creek', aragvi: null, iori: null }
+      : { isLive: false, isCreekFed: false, riverAName: rivers.a.name, riverBName: rivers.b.name, aragvi: null, iori: null };
     try {
       const nwUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[0].lat}&longitude=${wsList[0].lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
       const seUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[2].lat}&longitude=${wsList[2].lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
-      const aragviUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.a.lat}&longitude=${rivers.a.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
-      const ioriUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.b.lat}&longitude=${rivers.b.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
+      const reqs = [fetch(nwUrl), fetch(seUrl)];
+      if (!isCreekFed) {
+        const aragviUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.a.lat}&longitude=${rivers.a.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
+        const ioriUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.b.lat}&longitude=${rivers.b.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
+        reqs.push(fetch(aragviUrl), fetch(ioriUrl));
+      }
 
-      const [nwR, seR, arR, ioR] = await Promise.allSettled([
-        fetch(nwUrl), fetch(seUrl), fetch(aragviUrl), fetch(ioriUrl)
-      ]);
+      const [nwR, seR, arR, ioR] = await Promise.allSettled(reqs);
       if (nwR.status === 'fulfilled' && nwR.value.ok) {
         const d = await nwR.value.json();
         if (d.current) stations.push({ id: 'nw', name: wsList[0].name, ...d.current });
@@ -150,14 +155,14 @@
         const d = await seR.value.json();
         if (d.current) stations.push({ id: 'se', name: wsList[2].name, ...d.current });
       }
-      if (arR.status === 'fulfilled' && arR.value.ok) {
+      if (arR && arR.status === 'fulfilled' && arR.value.ok) {
         const d = await arR.value.json();
         if (d.daily && d.daily.river_discharge) {
           riverDischarge.aragvi = { time: d.daily.time, values: d.daily.river_discharge };
           riverDischarge.isLive = true;
         }
       }
-      if (ioR.status === 'fulfilled' && ioR.value.ok) {
+      if (ioR && ioR.status === 'fulfilled' && ioR.value.ok) {
         const d = await ioR.value.json();
         if (d.daily && d.daily.river_discharge) {
           riverDischarge.iori = { time: d.daily.time, values: d.daily.river_discharge };
@@ -507,12 +512,13 @@
     const satBoost = 0.65 + Math.max(0, Math.min(1, (soilMoisture - 0.20) / 0.22)) * 0.65;
     const runoffIndex = Math.max(0, Math.min(1, (rainWeighted / 15) * satBoost));
 
-    // Aragvi & Iori daily river discharge surge factor
-    let aragviM3s = 24;
-    let ioriM3s = 3;
-    let inflowSurge = 0;
+    // River discharge surge factor (skip 5km GloFAS cell for spring/creek-fed lakes so Mtkvari mainstem isn't sampled)
+    const isCreekFed = (lakeConfig && lakeConfig.floodRivers === null) || Boolean(weatherData.riverDischarge && weatherData.riverDischarge.isCreekFed);
+    let aragviM3s = isCreekFed ? 0.2 : 24;
+    let ioriM3s = isCreekFed ? 0.1 : 3;
+    let inflowSurge = isCreekFed ? Math.min(0.65, runoffIndex * 0.45) : 0;
     const rd = weatherData.riverDischarge;
-    if (rd && (rd.aragvi || rd.iori)) {
+    if (!isCreekFed && rd && (rd.aragvi || rd.iori)) {
       const targetDayStr = h.time[endIdx].slice(0, 10);
       const lookupSeries = (ser, defVal) => {
         if (!ser || !ser.values || !ser.values.length) return { val: defVal, base: defVal };
@@ -740,8 +746,9 @@
       isShallowLake,
       maxProfileZ,
       lakeId: lakeConfig.id || weatherData.lakeId || 'tbilisi_sea',
-      riverAName: (weatherData.riverDischarge && weatherData.riverDischarge.riverAName) || (lakeConfig.floodRivers && lakeConfig.floodRivers.a.name) || 'Aragvi',
-      riverBName: (weatherData.riverDischarge && weatherData.riverDischarge.riverBName) || (lakeConfig.floodRivers && lakeConfig.floodRivers.b.name) || 'Iori',
+      isCreekFed,
+      riverAName: isCreekFed ? 'Spring' : ((weatherData.riverDischarge && weatherData.riverDischarge.riverAName) || (lakeConfig.floodRivers && lakeConfig.floodRivers.a.name) || 'Aragvi'),
+      riverBName: isCreekFed ? 'Runoff Creek' : ((weatherData.riverDischarge && weatherData.riverDischarge.riverBName) || (lakeConfig.floodRivers && lakeConfig.floodRivers.b.name) || 'Iori'),
       regime,
       regimeLabel,
       thermoclineDepth: thermoclineDepth ? Number(thermoclineDepth.toFixed(1)) : null,

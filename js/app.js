@@ -36,7 +36,7 @@
     fiveDayWindows: [],
     fiveDayCacheKey: '',
     fiveDayOpen: false,
-    baseMapMode: 'satellite',
+    baseMapMode: 'napr',
     animPhase: 0,
     layers: {
       clouds: true,
@@ -169,7 +169,8 @@
       card.classList.remove('active');
       clearBtn.style.display = 'none';
       body.className = 'spot-empty';
-      body.textContent = 'Click anywhere on Tbilisi Sea to analyze local bottom depth, thermocline tilt, cold wind currents, and the exact depth band to fish.';
+      const lakeName = (state.lakeConfig && state.lakeConfig.shortName) || 'the lake';
+      body.textContent = `Click anywhere on ${lakeName} to analyze local bottom depth, thermocline tilt, cold wind currents, and the exact depth band to fish.`;
       return;
     }
 
@@ -340,10 +341,12 @@
           ? `S2 ${sat.date}`
           : 'S2 Syncing...';
       const lunar = limno.lunar || {};
+      const inflowHtml = limno.isCreekFed
+        ? `<strong>Springs &amp; Creeks</strong>${(limno.inflowSurge || 0) >= 0.2 ? `Runoff seepage (+${surgePct}%)` : 'Calm spring / seepage'}`
+        : `<strong>Inflows (GloFAS)</strong>${limno.riverAName || 'Inflow'} ${limno.aragviM3s ?? '--'} · ${limno.riverBName || 'Trib'} ${limno.ioriM3s ?? '--'} m³/s${surgePct >= 25 ? ' · Surge' : ''}`;
       hydroStrip.innerHTML = `
         <div class="station-chip hydro-chip ${(limno.inflowSurge || 0) >= 0.3 ? 'surge' : ''}">
-          <strong>Inflows (GloFAS)</strong>
-          ${limno.riverAName || 'Inflow'} ${limno.aragviM3s ?? '--'} · ${limno.riverBName || 'Trib'} ${limno.ioriM3s ?? '--'} m³/s${surgePct >= 25 ? ' · Surge' : ''}
+          ${inflowHtml}
         </div>
         <div class="station-chip hydro-chip">
           <strong>Rain &amp; Runoff</strong>

@@ -198,6 +198,14 @@
       [44.8925, 41.7162, 1.3], [44.8906, 41.7154, 3.6]
     ],
     // Multi-point weather sampling coordinates around & over Tbilisi Sea
+    // NAPR high-res orthophoto visible submerged weed & sand-bar cover patches (Smaller Sea & sheltered coves)
+    orthoCoverPatches: [
+      { lon: 44.8832, lat: 41.7252, rM: 95, weed: 0.72, reed: 0.35 },
+      { lon: 44.8810, lat: 41.7204, rM: 110, weed: 0.85, reed: 0.45 },
+      { lon: 44.8926, lat: 41.7204, rM: 105, weed: 0.80, reed: 0.40 },
+      { lon: 44.8868, lat: 41.7160, rM: 115, weed: 0.68, reed: 0.30 },
+      { lon: 44.8655, lat: 41.7330, rM: 120, weed: 0.65, reed: 0.25 }
+    ],
     weatherStations: [
       { id: 'nw', name: 'NW / Ghrmaghele', lat: 41.761, lon: 44.822 },
       { id: 'center', name: 'Over Water (Center)', lat: 41.744, lon: 44.852 },

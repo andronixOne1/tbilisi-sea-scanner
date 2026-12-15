@@ -48,6 +48,34 @@
 
     const reedPolygonsM = (data.reedPolygons || []).map((ring) => ring.map(([lon, lat]) => toMeters(lon, lat)));
     const piersM = (data.piers || []).map((line) => line.map(([lon, lat]) => toMeters(lon, lat)));
+    const orthoCoverM = (data.orthoCoverPatches || []).map((p) => {
+      const [ox, oy] = toMeters(p.lon, p.lat);
+      return { x: ox, y: oy, rM: p.rM || 60, weed: p.weed || 0.6, reed: p.reed || 0.3 };
+    });
+    const ovg = data.orthoVegGrid || null;
+
+    function sampleOrthoVegAt(lon, lat) {
+      if (!ovg || !ovg.cells) return null;
+      const gc = Math.max(0, Math.min(ovg.cols - 1, Math.round(((lon - ovg.minLon) / (ovg.maxLon - ovg.minLon)) * (ovg.cols - 1))));
+      const gr = Math.max(0, Math.min(ovg.rows - 1, Math.round(((ovg.maxLat - lat) / (ovg.maxLat - ovg.minLat)) * (ovg.rows - 1))));
+      const val = ovg.cells[gr * ovg.cols + gc] || 0;
+      let nearVeg = 0;
+      let nearOpen = 0;
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const rr = gr + dr;
+          const cc = gc + dc;
+          if (rr < 0 || rr >= ovg.rows || cc < 0 || cc >= ovg.cols) continue;
+          const nv = ovg.cells[rr * ovg.cols + cc] || 0;
+          const w = 1 / (1 + Math.hypot(dr, dc));
+          if (nv > 0) nearVeg = Math.max(nearVeg, w);
+          else nearOpen = Math.max(nearOpen, w);
+        }
+      }
+      // Edge score peaks right along open-water <-> submerged weed / emergent reed ecotone
+      const edge = Math.min(nearVeg, nearOpen) * 1.65;
+      return { val, edge: Math.min(1, edge) };
+    }
 
     // Point-in-polygon helper (works for shoreline & reed polygons)
     function pointInPolyXY(polyArr, px, py) {
@@ -218,11 +246,22 @@
           const rockSuppress = 1 - Math.min(0.65, southBluffBias * 0.45);
           const innerRamp = Math.max(0, Math.min(1, (dShore - 12) / 8));
           const outerDrop = Math.max(0, Math.min(1, (54 - dShore) / 10));
-          const wDens = Math.max(0, Math.min(1, innerRamp * outerDrop * rockSuppress));
+          let wDens = Math.max(0, Math.min(1, innerRamp * outerDrop * rockSuppress));
+          let wEdge = Math.exp(-0.5 * Math.pow(Math.abs(dShore - 47) / 9.5, 2)) * (0.55 + 0.45 * rockSuppress);
+          let orthoReed = 0;
+          for (const cp of orthoCoverM) {
+            const dc = Math.hypot(px - cp.x, py - cp.y);
+            if (dc < cp.rM * 1.45) {
+              const w = Math.exp(-0.5 * Math.pow(dc / (cp.rM * 0.65), 2));
+              wDens = Math.max(wDens, cp.weed * w);
+              orthoReed = Math.max(orthoReed, cp.reed * w);
+              const rim = Math.exp(-0.5 * Math.pow((dc - cp.rM * 0.85) / (cp.rM * 0.28), 2));
+              wEdge = Math.max(wEdge, rim * 0.78);
+            }
+          }
           weedDensity[idx] = wDens;
-
-          const edgeDist = Math.abs(dShore - 47);
-          weedEdgeScore[idx] = Math.exp(-0.5 * Math.pow(edgeDist / 9.5, 2)) * (0.55 + 0.45 * rockSuppress);
+          reedDensity[idx] = orthoReed;
+          weedEdgeScore[idx] = wEdge;
 
           const [, cellLat] = toLonLat(px, py);
           const inUpperSmallSea = cellLat <= 41.7262 && cellLat >= 41.7186 && px > 1800;
@@ -286,41 +325,51 @@
           }
 
           if (isLisi) {
-            // Lisi Lake: dense OSM reedbed polygon (way 1156764509) + shallow macrophyte shelves (0.4-2.3m), open central 3-4m bowl
+            // Lisi Lake: exact NAPR orthophoto weedlines & emergent reedbeds merged with OSM marsh polygons & piers
             let inReedPoly = false;
             let minReedEdge = 999;
             for (const rp of reedPolygonsM) {
               if (pointInPolyXY(rp, px, py)) inReedPoly = true;
               minReedEdge = Math.min(minReedEdge, distToPath(rp, px, py, true));
             }
+            const orthoSample = sampleOrthoVegAt(cLon, cLat);
             const northWestBias = Math.max(0, (cLat - 41.7426) / 0.0038) * 0.55 + Math.max(0, (44.7362 - cLon) / 0.0065) * 0.45;
             const shallowReedBelt = Math.max(0, Math.min(1, (2.25 - calcD) / 1.45)) * Math.max(0.25, northWestBias);
-            const reedVal = Math.max(inReedPoly ? 0.92 : 0, shallowReedBelt * 0.85) * (1 - pierNear * 0.65);
+            const orthoReed = orthoSample && orthoSample.val === 2 ? 0.95 : 0;
+            const reedVal = Math.max(orthoReed, inReedPoly ? 0.88 : 0, shallowReedBelt * 0.65) * (1 - pierNear * 0.65);
             reedDensity[idx] = Math.max(0, Math.min(1, reedVal));
 
-            // Submerged macrophytes extend slightly deeper (to ~2.8m) outside emergent reeds
-            const subVeg = Math.max(0, Math.min(1, (2.95 - calcD) / 1.65)) * (0.45 + 0.45 * northWestBias) * (1 - pierNear * 0.45);
-            weedDensity[idx] = Math.max(reedDensity[idx], Math.min(0.95, subVeg));
+            // Submerged macrophyte beds from NAPR imagery (captures NE Crescent, NW Apron & SW scallops accurately!)
+            const orthoWeed = orthoSample ? (orthoSample.val === 2 ? 0.95 : orthoSample.val === 1 ? 0.86 : 0.05) : Math.max(0, Math.min(1, (2.95 - calcD) / 1.65)) * (0.45 + 0.45 * northWestBias);
+            weedDensity[idx] = Math.max(reedDensity[idx], orthoWeed * (1 - pierNear * 0.45));
 
-            // Ecotone edge (Eklov 1997 / Skov & Koed 2004): peak where reedbed / submerged weeds meet open central bowl (calcD 1.9-3.2m or reed edge <26m)
-            const reedEdgeRing = minReedEdge < 55 ? Math.exp(-0.5 * Math.pow((minReedEdge - 14) / 11, 2)) : 0;
-            const depthEdgeRing = Math.exp(-0.5 * Math.pow((calcD - 2.45) / 0.65, 2)) * 0.72;
-            weedEdgeScore[idx] = Math.max(reedEdgeRing, depthEdgeRing, pierNear * 0.6);
+            // Weedline ecotone (Eklov 1997 / Skov & Koed 2004): directly traces NAPR open-water <-> weedbed perimeter!
+            const orthoEdge = orthoSample ? orthoSample.edge : 0;
+            const reedEdgeRing = minReedEdge < 55 ? Math.exp(-0.5 * Math.pow((minReedEdge - 14) / 11, 2)) * 0.65 : 0;
+            weedEdgeScore[idx] = Math.max(orthoEdge, reedEdgeRing, pierNear * 0.6);
 
-            // Detritus/eutrophic turbidity higher inside dense reedbed & west creek, clearer in open central bowl
-            baseTurbidity[idx] = Math.max(0.18, Math.min(0.75, 0.25 + reedDensity[idx] * 0.26 + infScore * 0.18));
+            baseTurbidity[idx] = Math.max(0.18, Math.min(0.75, 0.24 + reedDensity[idx] * 0.26 + infScore * 0.18));
             sandyFloor[idx] = Math.max(0, Math.min(0.35, (1 - reedDensity[idx]) * 0.20));
-            hardBottom[idx] = Math.max(0.08, Math.min(0.92, 0.20 + pierNear * 0.68 + (cLon > 44.7368 ? 0.30 : 0) - reedDensity[idx] * 0.15));
+            hardBottom[idx] = Math.max(0.08, Math.min(0.92, 0.22 + pierNear * 0.68 + (cLon > 44.7368 && weedDensity[idx] < 0.35 ? 0.32 : 0) - reedDensity[idx] * 0.15));
           } else if (isTurtle) {
-            // Turtle Lake: Mtatsminda forest overhang & littoral reed pockets in 0.4-1.6m shallows, wooden piers along North promenade
+            // Turtle Lake: Mtatsminda forest overhang + NAPR-observed West tip, South point & SE bank cover + piers
             const southForestBias = Math.max(0, (41.7004 - cLat) / 0.0008);
-            const cornerReed = Math.max(0, Math.min(1, (1.7 - calcD) / 1.1)) * (0.35 + 0.45 * southForestBias + 0.35 * (cLon < 44.7536 || cLon > 44.7556 ? 1 : 0));
-            reedDensity[idx] = Math.max(0, Math.min(0.85, cornerReed * (1 - pierNear * 0.7)));
-            weedDensity[idx] = Math.max(reedDensity[idx], Math.max(0, Math.min(0.8, (2.25 - calcD) / 1.4)) * (1 - pierNear * 0.4));
-            weedEdgeScore[idx] = Math.max(
-              Math.exp(-0.5 * Math.pow((calcD - 2.15) / 0.55, 2)) * 0.85,
-              pierNear * 0.72
-            );
+            const cornerReed = Math.max(0, Math.min(1, (1.6 - calcD) / 1.1)) * (0.30 + 0.45 * southForestBias);
+            let rDens = cornerReed;
+            let wDens = Math.max(cornerReed, Math.max(0, Math.min(0.75, (2.15 - calcD) / 1.4)));
+            let tEdge = Math.exp(-0.5 * Math.pow((calcD - 2.15) / 0.55, 2)) * 0.80;
+            for (const cp of orthoCoverM) {
+              const dc = Math.hypot(px - cp.x, py - cp.y);
+              if (dc < cp.rM * 1.45) {
+                const w = Math.exp(-0.5 * Math.pow(dc / (cp.rM * 0.65), 2));
+                rDens = Math.max(rDens, cp.reed * w);
+                wDens = Math.max(wDens, cp.weed * w);
+                tEdge = Math.max(tEdge, Math.exp(-0.5 * Math.pow((dc - cp.rM * 0.85) / (cp.rM * 0.28), 2)) * 0.85);
+              }
+            }
+            reedDensity[idx] = Math.max(0, Math.min(0.90, rDens * (1 - pierNear * 0.7)));
+            weedDensity[idx] = Math.max(reedDensity[idx], wDens * (1 - pierNear * 0.4));
+            weedEdgeScore[idx] = Math.max(tEdge, pierNear * 0.72);
             baseTurbidity[idx] = Math.max(0.15, Math.min(0.55, 0.20 + reedDensity[idx] * 0.16 + infScore * 0.14));
             sandyFloor[idx] = 0.10;
             hardBottom[idx] = Math.max(0.12, Math.min(0.95, 0.30 + pierNear * 0.65 + (cLat > 41.7006 ? 0.25 : 0)));

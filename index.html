@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
@@ -116,7 +116,8 @@
             <label class="layer-toggle"><input type="checkbox" id="chkLogs" checked /> Field Logs</label>
             <label class="layer-toggle"><input type="checkbox" id="chkBaseMap" checked /> Satellite / Street Map</label>
             <select id="baseMapMode" class="sim-select" style="font-size:10.5px;padding:3px 5px">
-              <option value="satellite">Satellite + Road Labels</option>
+              <option value="napr" selected>Georgia NAPR Orthophoto (High-Res)</option>
+              <option value="satellite">Satellite (Esri) + Road Labels</option>
               <option value="osm">Street Map (OSM Roads)</option>
             </select>
             <div class="zoom-bar">
@@ -454,12 +455,12 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js" defer></script>
-  <script src="js/tbilisi_data.js?v=6"></script>
-  <script src="js/lakes_data.js?v=6"></script>
-  <script src="js/bathymetry.js?v=6"></script>
-  <script src="js/weather.js?v=6"></script>
-  <script src="js/ecology.js?v=6"></script>
-  <script src="js/renderer.js?v=6"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/tbilisi_data.js?v=8"></script>
+  <script src="js/lakes_data.js?v=8"></script>
+  <script src="js/bathymetry.js?v=8"></script>
+  <script src="js/weather.js?v=8"></script>
+  <script src="js/ecology.js?v=8"></script>
+  <script src="js/renderer.js?v=8"></script>
+  <script src="js/app.js?v=8"></script>
 </body>
 </html>

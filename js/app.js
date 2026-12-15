@@ -24,6 +24,8 @@
     hoverSample: null,
     clickedCoords: null,
     clickedSpot: null,
+    fieldLogs: [],
+    nextWindow: null,
     animPhase: 0,
     layers: {
       clouds: true,
@@ -32,7 +34,8 @@
       contours: true,
       bathymetry: true,
       wind: true,
-      labels: true
+      labels: true,
+      logs: true
     }
   };
 
@@ -85,7 +88,14 @@
       bath,
       state.limno,
       state.speciesId,
-      { lightOverride: state.overrides.lightOverride }
+      { lightOverride: state.overrides.lightOverride, fieldLogs: state.fieldLogs }
+    );
+    state.nextWindow = window.TbilisiEcology.findNextGoodWindow(
+      state.weatherData,
+      targetIdx,
+      state.speciesId,
+      ov,
+      state.fieldLogs
     );
     if (state.clickedCoords) {
       state.clickedSpot = window.TbilisiEcology.analyzeClickedSpot(
@@ -225,6 +235,22 @@
       document.getElementById('cadenceAdvice').innerHTML = `<strong>Lure Cadence:</strong> ${act.cadenceAdvice}`;
     }
 
+    // Next Good Fishing Window box
+    const nwTimeEl = document.getElementById('nextWindowTime');
+    const nwReasonEl = document.getElementById('nextWindowReason');
+    const nwBtnEl = document.getElementById('btnPreviewNextWindow');
+    if (state.nextWindow) {
+      const nw = state.nextWindow;
+      nwTimeEl.textContent = `${nw.windowLabel} (${nw.peakScore}% · ${nw.activityLabel.split(' / ')[0]})`;
+      nwReasonEl.textContent = `Why: ${nw.reason}.`;
+      nwBtnEl.style.display = 'inline-block';
+    } else {
+      nwTimeEl.textContent = 'Forecast horizon reached';
+      nwReasonEl.textContent = 'Reset timeline to Live to scan upcoming 60h windows.';
+      nwBtnEl.style.display = 'none';
+    }
+    document.getElementById('logCountBadge').textContent = String(state.fieldLogs.length);
+
     // Time-of-Day Big Slider Dock sync
     const activeMins = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
     const todSlider = document.getElementById('todSlider');
@@ -350,7 +376,8 @@
     chkContours: 'contours',
     chkBathy: 'bathymetry',
     chkWind: 'wind',
-    chkLabels: 'labels'
+    chkLabels: 'labels',
+    chkLogs: 'logs'
   };
   Object.entries(layerMap).forEach(([id, key]) => {
     document.getElementById(id).addEventListener('change', (e) => {
@@ -777,6 +804,161 @@
     applyUnifiedSonarPoints([], true);
   });
 
+  // Next Good Window Preview Button
+  document.getElementById('btnPreviewNextWindow').addEventListener('click', () => {
+    if (!state.nextWindow) return;
+    const baseIdx = state.weatherData.currentIndex ?? (state.weatherData.hourly.time.length - 48);
+    let curTodShift = 0;
+    if (state.todMinutes !== null) {
+      const baseHour = new Date(state.weatherData.hourly.time[baseIdx]).getHours();
+      curTodShift = Math.floor(state.todMinutes / 60) - baseHour;
+    }
+    const curTargetIdx = Math.max(24, Math.min(state.weatherData.hourly.time.length - 1, baseIdx + state.timeOffsetHours + curTodShift));
+    const futureIdx = Math.min(state.weatherData.hourly.time.length - 1, curTargetIdx + state.nextWindow.offsetHours);
+
+    const nextMins = state.nextWindow.timeMinutes;
+    const baseHour = new Date(state.weatherData.hourly.time[baseIdx]).getHours();
+    const nextTodShift = Math.floor(nextMins / 60) - baseHour;
+    const newTimeOffset = futureIdx - baseIdx - nextTodShift;
+
+    state.todMinutes = nextMins;
+    state.timeOffsetHours = newTimeOffset;
+    const todSlider = document.getElementById('todSlider');
+    if (todSlider) todSlider.value = Math.min(1425, Math.round(nextMins / 15) * 15);
+    const scrubEl = document.getElementById('timeScrub');
+    if (scrubEl) {
+      scrubEl.value = Math.max(Number(scrubEl.min), Math.min(Number(scrubEl.max), newTimeOffset));
+    }
+    recomputeModel();
+  });
+
+  // Real Field Experience Modal & Calibration Persistence
+  const FIELD_LOGS_KEY = 'tbilisi_field_logs_v1';
+
+  function loadFieldLogs() {
+    try {
+      const raw = localStorage.getItem(FIELD_LOGS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      state.fieldLogs = Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      state.fieldLogs = [];
+    }
+  }
+
+  function saveFieldLogs() {
+    try {
+      localStorage.setItem(FIELD_LOGS_KEY, JSON.stringify(state.fieldLogs));
+    } catch (_) {}
+  }
+
+  const CLARITY_LABELS = {
+    clear: 'Clear Water',
+    light_haze: 'Light Haze',
+    moderate_fog: 'Moderate Fog',
+    heavy_fog: 'Heavy Sandy Fog'
+  };
+
+  function renderSavedLogsList() {
+    const listEl = document.getElementById('savedLogsList');
+    if (!listEl) return;
+    if (state.fieldLogs.length === 0) {
+      listEl.innerHTML = '<div style="font-size:11px;color:#64748b">No real field experiences logged yet.</div>';
+      return;
+    }
+    listEl.innerHTML = state.fieldLogs.slice().reverse().map((lg) => {
+      const spName = window.TbilisiEcology.SPECIES_META[lg.speciesId]?.name || lg.speciesId;
+      return `
+        <div class="log-item">
+          <div class="log-item-main">
+            <strong>${spName} · Activity ${lg.activityLevel}/5</strong> (${lg.date})
+            <div class="log-item-meta">${Number(lg.lat).toFixed(4)}°N, ${Number(lg.lon).toFixed(4)}°E · ${lg.startHour}:00–${lg.endHour}:00 · ${CLARITY_LABELS[lg.clarityLevel] || lg.clarityLevel}</div>
+            <div style="color:#94a3b8">${lg.waterCondition}${lg.waterTemp ? ` · ${lg.waterTemp}°C` : ''}${lg.notes ? ` — ${lg.notes}` : ''}</div>
+          </div>
+          <button class="btn-ghost btn-del-log" data-id="${lg.id}" type="button" style="font-size:10px;padding:2px 7px">Del</button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.btn-del-log').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.id;
+        state.fieldLogs = state.fieldLogs.filter((l) => l.id !== id);
+        saveFieldLogs();
+        renderSavedLogsList();
+        recomputeModel();
+      });
+    });
+  }
+
+  const expModal = document.getElementById('experienceModal');
+  function openLogModal() {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    document.getElementById('logDate').value = todayStr;
+    document.getElementById('logSpecies').value = state.speciesId;
+    if (state.clickedSpot) {
+      document.getElementById('logLat').value = state.clickedSpot.lat.toFixed(5);
+      document.getElementById('logLon').value = state.clickedSpot.lon.toFixed(5);
+      document.getElementById('logSpotHint').textContent = `Auto-filled from ${state.clickedSpot.spotLabel}`;
+    } else {
+      document.getElementById('logSpotHint').textContent = 'Tip: Click the lake first to auto-fill exact GPS';
+    }
+    renderSavedLogsList();
+    expModal.classList.add('open');
+    expModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeLogModal() {
+    expModal.classList.remove('open');
+    expModal.setAttribute('aria-hidden', 'true');
+  }
+
+  document.getElementById('btnOpenLogModal').addEventListener('click', openLogModal);
+  document.getElementById('btnCloseLogModal').addEventListener('click', closeLogModal);
+  expModal.addEventListener('click', (e) => {
+    if (e.target === expModal) closeLogModal();
+  });
+
+  document.getElementById('btnUseClickedSpot').addEventListener('click', () => {
+    if (state.clickedSpot) {
+      document.getElementById('logLat').value = state.clickedSpot.lat.toFixed(5);
+      document.getElementById('logLon').value = state.clickedSpot.lon.toFixed(5);
+      document.getElementById('logSpotHint').textContent = `Loaded ${state.clickedSpot.spotLabel}`;
+    } else {
+      document.getElementById('logSpotHint').textContent = 'No spot clicked yet — using reservoir center';
+    }
+  });
+
+  document.getElementById('experienceForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const entry = {
+      id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: document.getElementById('logDate').value,
+      speciesId: document.getElementById('logSpecies').value,
+      lat: parseFloat(document.getElementById('logLat').value),
+      lon: parseFloat(document.getElementById('logLon').value),
+      waterCondition: document.getElementById('logWaterCondition').value,
+      clarityLevel: document.getElementById('logClarityLevel').value,
+      startHour: parseInt(document.getElementById('logStartHour').value, 10),
+      endHour: parseInt(document.getElementById('logEndHour').value, 10),
+      activityLevel: parseInt(document.getElementById('logActivityLevel').value, 10),
+      waterTemp: document.getElementById('logWaterTemp').value ? parseFloat(document.getElementById('logWaterTemp').value) : null,
+      notes: document.getElementById('logNotes').value.trim()
+    };
+    state.fieldLogs.push(entry);
+    saveFieldLogs();
+    renderSavedLogsList();
+    recomputeModel();
+    document.getElementById('logNotes').value = '';
+    closeLogModal();
+  });
+
+  document.getElementById('btnClearAllLogs').addEventListener('click', () => {
+    state.fieldLogs = [];
+    saveFieldLogs();
+    renderSavedLogsList();
+    recomputeModel();
+  });
+
   // Animation loop for smooth wind drift streamlines & cloud highlight pulse
   let lastTs = 0;
   function animate(ts) {
@@ -789,6 +971,7 @@
       limno: state.limno,
       hoverSample: state.hoverSample,
       clickedSpot: state.clickedSpot,
+      fieldLogs: state.fieldLogs,
       selectedAreaRank: state.selectedAreaRank,
       animPhase: state.animPhase
     });
@@ -803,6 +986,7 @@
   // Boot
   resizeCanvas();
   renderer.fitToCanvas();
+  loadFieldLogs();
   try {
     const saved = localStorage.getItem(SONAR_STORAGE_KEY);
     if (saved) {

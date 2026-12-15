@@ -33,6 +33,9 @@
       </div>
 
       <div class="weather-controls">
+        <button class="btn-log-exp" id="btnOpenLogModal" type="button" title="Log real fishing catch/condition experience to calibrate future forecasts">
+          + Log Experience <span id="logCountBadge" class="log-count-pill">0</span>
+        </button>
         <div class="status-pill" id="weatherStatusPill">
           <span class="status-dot"></span>
           <span id="weatherStatusText">Syncing Live Weather...</span>
@@ -94,6 +97,7 @@
             <label class="layer-toggle"><input type="checkbox" id="chkBathy" checked /> C-MAP Depth Shading</label>
             <label class="layer-toggle"><input type="checkbox" id="chkWind" checked /> Wind Drift Arrows</label>
             <label class="layer-toggle"><input type="checkbox" id="chkLabels" checked /> Zone &amp; Peak Labels</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkLogs" checked /> Field Logs</label>
             <div class="zoom-bar">
               <button id="btnZoomIn" title="Zoom In">+</button>
               <button id="btnZoomOut" title="Zoom Out">−</button>
@@ -219,6 +223,14 @@
           <div class="activity-rationale" id="activityRationale">Analyzing 72h–7d weather stability...</div>
           <div class="spawn-box" id="spawningNote">--</div>
           <div class="cadence-box" id="cadenceAdvice">--</div>
+          <div class="next-window-box" id="nextWindowBox">
+            <div class="next-window-head">
+              <span class="next-window-title">Next Good Fishing Window</span>
+              <button class="btn-ghost" id="btnPreviewNextWindow" type="button" style="padding:2px 8px;font-size:10px">Preview</button>
+            </div>
+            <div class="next-window-time" id="nextWindowTime">Scanning next 60h...</div>
+            <div class="next-window-reason" id="nextWindowReason">--</div>
+          </div>
         </section>
 
         <!-- 30-Day Weather History & Water Inertia Sparkline -->
@@ -304,6 +316,111 @@
           </div>
         </section>
       </aside>
+    </div>
+  </div>
+
+  <!-- Real Field Experience Modal -->
+  <div class="modal-backdrop" id="experienceModal" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="modalTitle">Log Real Field Experience</div>
+          <div class="modal-sub">Calibrates future concentration clouds, clarity &amp; activity predictions</div>
+        </div>
+        <button class="btn-ghost" id="btnCloseLogModal" type="button">Close</button>
+      </div>
+
+      <form id="experienceForm" class="exp-form">
+        <div class="exp-grid">
+          <label class="exp-field">
+            <span>Date</span>
+            <input type="date" id="logDate" required />
+          </label>
+          <label class="exp-field">
+            <span>Target Species</span>
+            <select id="logSpecies">
+              <option value="large_pike">Large Pike (75+ cm)</option>
+              <option value="small_pike">Small / Med Pike (45–65 cm)</option>
+              <option value="perch">European Perch (20–40 cm)</option>
+              <option value="zander">Zander (45–85 cm)</option>
+            </select>
+          </label>
+          <label class="exp-field">
+            <span>Latitude</span>
+            <input type="number" id="logLat" step="0.00001" min="41.70" max="41.78" value="41.74206" required />
+          </label>
+          <label class="exp-field">
+            <span>Longitude</span>
+            <input type="number" id="logLon" step="0.00001" min="44.80" max="44.91" value="44.85465" required />
+          </label>
+        </div>
+
+        <div class="exp-coord-bar">
+          <button class="btn-ghost" id="btnUseClickedSpot" type="button" style="font-size:11px">Use Clicked Map Spot</button>
+          <span id="logSpotHint" style="font-size:10.5px;color:#94a3b8">Tip: Click the lake first to auto-fill exact GPS</span>
+        </div>
+
+        <div class="exp-grid">
+          <label class="exp-field">
+            <span>Water Condition</span>
+            <select id="logWaterCondition">
+              <option value="calm">Calm / Glassy</option>
+              <option value="light_ripple" selected>Light Ripple / Drift</option>
+              <option value="windy_chop">Windy Chop / Cold Current</option>
+              <option value="turnover">Turnover / Mixed</option>
+              <option value="stratified">Warm Stratified / Thermocline</option>
+            </select>
+          </label>
+          <label class="exp-field">
+            <span>Water Clarity</span>
+            <select id="logClarityLevel">
+              <option value="clear">Clear Water</option>
+              <option value="light_haze" selected>Light Haze</option>
+              <option value="moderate_fog">Moderate Fog / Stain</option>
+              <option value="heavy_fog">Heavy Sandy Fog / Muddy</option>
+            </select>
+          </label>
+          <label class="exp-field">
+            <span>Activity Start Hour (0–23)</span>
+            <input type="number" id="logStartHour" min="0" max="23" value="16" required />
+          </label>
+          <label class="exp-field">
+            <span>Activity End Hour (0–23)</span>
+            <input type="number" id="logEndHour" min="0" max="23" value="19" required />
+          </label>
+          <label class="exp-field">
+            <span>Fish Activity Level (1–5)</span>
+            <select id="logActivityLevel">
+              <option value="1">1 — Passive / Lockjaw</option>
+              <option value="2">2 — Cautious / Slow</option>
+              <option value="3" selected>3 — Moderate Bite</option>
+              <option value="4">4 — Active Feeding</option>
+              <option value="5">5 — Peak Feeding Frenzy</option>
+            </select>
+          </label>
+          <label class="exp-field">
+            <span>Observed Water Temp (°C, opt.)</span>
+            <input type="number" id="logWaterTemp" step="0.5" min="1" max="32" placeholder="e.g. 14.5" />
+          </label>
+        </div>
+
+        <label class="exp-field" style="margin-top:8px">
+          <span>Notes (depth, lure, wind)</span>
+          <input type="text" id="logNotes" placeholder="e.g. 8m drop edge, suspending jerkbait, 2 strikes" />
+        </label>
+
+        <div class="exp-actions">
+          <button class="btn-primary" type="submit">Save &amp; Calibrate Forecast</button>
+        </div>
+      </form>
+
+      <div class="saved-logs-section">
+        <div class="saved-logs-head">
+          <span>Saved Real Field Experiences</span>
+          <button class="btn-ghost" id="btnClearAllLogs" type="button" style="font-size:10px;padding:2px 8px">Clear All</button>
+        </div>
+        <div id="savedLogsList" class="saved-logs-list"></div>
+      </div>
     </div>
   </div>
 

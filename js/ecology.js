@@ -207,7 +207,61 @@
     return out;
   }
 
-  function computeActivityAndSpawning(limno, speciesId, light) {
+  const CLARITY_VALUE_MAP = {
+    clear: 0.16,
+    light_haze: 0.34,
+    moderate_fog: 0.58,
+    heavy_fog: 0.85
+  };
+
+  function hourInLogRange(hr, startH, endH) {
+    if (startH <= endH) return hr >= startH && hr <= endH;
+    return hr >= startH || hr <= endH;
+  }
+
+  function computeFieldLogActivityAdjustment(limno, speciesId, light, fieldLogs) {
+    if (!Array.isArray(fieldLogs) || fieldLogs.length === 0) {
+      return { delta: 0, matchedCount: 0 };
+    }
+    const hr = light.hr ?? limno.targetDate.getHours();
+    let weightedSum = 0;
+    let weightTotal = 0;
+    let matchedCount = 0;
+
+    for (const log of fieldLogs) {
+      let spW = 0.25;
+      if (log.speciesId === speciesId) spW = 1.0;
+      else if ((speciesId === 'large_pike' || speciesId === 'small_pike') && (log.speciesId === 'large_pike' || log.speciesId === 'small_pike')) {
+        spW = 0.55;
+      }
+
+      const startH = Number(log.startHour ?? 6);
+      const endH = Number(log.endHour ?? 19);
+      const inHour = hourInLogRange(hr, startH, endH);
+      const hrW = inHour ? 1.0 : 0.25;
+
+      // Water condition similarity (calm/ripple/windy/inflow/turnover/stratified)
+      let condW = 0.6;
+      if (log.waterCondition === 'windy_chop' && limno.liveWindSpeed >= 14) condW = 1.15;
+      else if (log.waterCondition === 'calm' && limno.liveWindSpeed < 9) condW = 1.15;
+      else if (log.waterCondition === 'light_ripple' && limno.liveWindSpeed >= 7 && limno.liveWindSpeed <= 16) condW = 1.1;
+      else if (log.waterCondition === 'turnover' && limno.regime.includes('turnover')) condW = 1.2;
+      else if (log.waterCondition === 'stratified' && limno.regime === 'summer_stratified') condW = 1.2;
+
+      const w = spW * hrW * condW;
+      if (inHour || log.speciesId === speciesId) matchedCount++;
+      const actLevel = Math.max(1, Math.min(5, Number(log.activityLevel ?? 3)));
+      // Activity 1..5 maps to -14 .. +14 pts
+      weightedSum += (actLevel - 3) * 7.0 * w;
+      weightTotal += w;
+    }
+
+    if (weightTotal <= 0) return { delta: 0, matchedCount: 0 };
+    const delta = Math.round(Math.max(-14, Math.min(16, weightedSum / Math.max(1, weightTotal))));
+    return { delta, matchedCount };
+  }
+
+  function computeActivityAndSpawning(limno, speciesId, light, fieldLogs = []) {
     const t = limno.estSurfTemp;
     const isWarming = limno.isWarmingSeason;
     const month = limno.targetDate.getMonth(); // 0=Jan .. 11=Dec
@@ -340,7 +394,8 @@
     if (limno.liveWindSpeed >= 7 && limno.liveWindSpeed <= 24) score += 6;
     else if (limno.liveWindSpeed > 32) score -= 8;
 
-    score += spawnFeedAdj;
+    const logCal = computeFieldLogActivityAdjustment(limno, speciesId, light, fieldLogs);
+    score += spawnFeedAdj + logCal.delta;
     score = Math.round(Math.max(12, Math.min(96, score)));
 
     let activityLabel = 'Moderate / Opportunistic';
@@ -379,6 +434,10 @@
       reasons.push(`Steady barometric trend (${limno.pressureDelta12h > 0 ? '+' : ''}${limno.pressureDelta12h} hPa/12h) at ${light.label}.`);
     }
 
+    if (logCal.matchedCount > 0 && logCal.delta !== 0) {
+      reasons.push(`Calibrated by ${logCal.matchedCount} real field log${logCal.matchedCount > 1 ? 's' : ''} (${fmtSign(logCal.delta)}%).`);
+    }
+
     let cadenceAdvice = '';
     if (score <= 42) {
       cadenceAdvice = speciesId === 'zander' || speciesId === 'perch'
@@ -397,6 +456,8 @@
       spawningPhase,
       spawningCode,
       spawningNote,
+      fieldLogDelta: logCal.delta,
+      fieldLogCount: logCal.matchedCount,
       weatherRationale: reasons.join(' '),
       cadenceAdvice
     };
@@ -407,9 +468,29 @@
     const total = cols * rows;
     const raw = new Float32Array(total);
     const turbidityField = new Float32Array(total);
+    const fieldLogs = Array.isArray(options.fieldLogs) ? options.fieldLogs : [];
     const windFields = bath.computeWindFields(limno.liveWindSpeed, limno.liveWindDir);
     const light = getLightContext(limno, options.lightOverride);
-    const activity = computeActivityAndSpawning(limno, speciesId, light);
+    const activity = computeActivityAndSpawning(limno, speciesId, light, fieldLogs);
+
+    // Pre-project field logs to meter coordinates for fast spatial calibration
+    const logsM = fieldLogs
+      .filter((l) => Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lon)))
+      .map((l) => {
+        const [lx, ly] = bath.toMeters(Number(l.lon), Number(l.lat));
+        const spMatch = l.speciesId === speciesId ? 1.0
+          : ((speciesId === 'large_pike' || speciesId === 'small_pike') && (l.speciesId === 'large_pike' || l.speciesId === 'small_pike')) ? 0.5 : 0.2;
+        const hrMatch = hourInLogRange(light.hr ?? 12, Number(l.startHour ?? 6), Number(l.endHour ?? 19)) ? 1.0 : 0.35;
+        return {
+          ...l,
+          lx,
+          ly,
+          spMatch,
+          hrMatch,
+          obsTurb: CLARITY_VALUE_MAP[l.clarityLevel] ?? null,
+          actVal: Math.max(1, Math.min(5, Number(l.activityLevel ?? 3)))
+        };
+      });
 
     // Wind & pressure activity modifiers
     const windActive = clamp01(limno.liveWindSpeed / 22);
@@ -421,8 +502,10 @@
     let targetDepthLabel = '';
     let keyDriverNote = '';
 
-    for (let i = 0; i < total; i++) {
-      if (!inside[i]) continue;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!inside[i]) continue;
       const d = depth[i];
       const sd = shoreDist[i];
       const sl = slope[i];
@@ -437,7 +520,24 @@
       const sandy = sandyFloor ? sandyFloor[i] : 0;
       const baseTurb = baseTurbidity ? baseTurbidity[i] : 0.18;
       // Wind waves stir up sandy upper Small Sea and shallow banks
-      const turb = clamp01(baseTurb + windw * windActive * (0.14 + sandy * 0.22) + sandy * windActive * 0.08);
+      let turb = clamp01(baseTurb + windw * windActive * (0.14 + sandy * 0.22) + sandy * windActive * 0.08);
+      let logSpatialMult = 1.0;
+      if (logsM.length > 0) {
+        const [cxM, cyM] = bath.cellToMeters(c, r);
+        for (let k = 0; k < logsM.length; k++) {
+          const lm = logsM[k];
+          const dLog = Math.hypot(cxM - lm.lx, cyM - lm.ly);
+          if (dLog < 650) {
+            const wSpat = Math.exp(-0.5 * Math.pow(dLog / 240, 2));
+            if (lm.obsTurb !== null) {
+              const cBlend = Math.min(0.75, wSpat * 0.72);
+              turb = clamp01(turb * (1 - cBlend) + lm.obsTurb * cBlend);
+            }
+            const actBias = (lm.actVal - 3) * 0.17 * wSpat * lm.spMatch * lm.hrMatch;
+            logSpatialMult *= Math.max(0.55, 1 + actBias);
+          }
+        }
+      }
       turbidityField[i] = turb;
 
       // Beer-Lambert underwater light intensity at active depth
@@ -573,7 +673,8 @@
         score *= neutralSweetSpot * fogAmbush;
       }
 
-      raw[i] = clamp01(score * pressMod);
+      raw[i] = clamp01(score * pressMod * logSpatialMult);
+      }
     }
 
     // Build species-specific status notes
@@ -1016,11 +1117,89 @@
     };
   }
 
+  function findNextGoodWindow(weatherData, startIdx, speciesId, overrides = {}, fieldLogs = []) {
+    if (!weatherData || !weatherData.hourly || !weatherData.hourly.time) return null;
+    const h = weatherData.hourly;
+    const maxIdx = Math.min(h.time.length - 1, startIdx + 60);
+    if (startIdx >= maxIdx) return null;
+
+    const samples = [];
+    for (let idx = startIdx + 1; idx <= maxIdx; idx++) {
+      const ov = { ...overrides };
+      delete ov.timeMinutes; // Use exact forecast clock hour
+      const fLimno = window.TbilisiWeather.computeLimnologyModel(weatherData, idx, ov);
+      const fLight = getLightContext(fLimno, overrides.lightOverride);
+      const fAct = computeActivityAndSpawning(fLimno, speciesId, fLight, fieldLogs);
+      samples.push({
+        idx,
+        offsetHours: idx - startIdx,
+        date: fLimno.targetDate,
+        limno: fLimno,
+        light: fLight,
+        act: fAct
+      });
+    }
+
+    if (samples.length === 0) return null;
+
+    // Prefer earliest window >= 56% activity; otherwise take highest overall peak in next 60h
+    const goodThreshold = 56;
+    let anchor = samples.find((s) => s.act.activityScore >= goodThreshold);
+    if (!anchor) {
+      anchor = samples.reduce((best, s) => (s.act.activityScore > best.act.activityScore ? s : best), samples[0]);
+    } else {
+      // Advance slightly to local peak within +3h of threshold crossing
+      const aPos = samples.indexOf(anchor);
+      for (let k = aPos + 1; k < Math.min(samples.length, aPos + 4); k++) {
+        if (samples[k].act.activityScore >= anchor.act.activityScore) anchor = samples[k];
+        else break;
+      }
+    }
+
+    // Expand contiguous good span around anchor (within 6 pts of anchor score, max 4h)
+    const pos = samples.indexOf(anchor);
+    let startPos = pos;
+    let endPos = pos;
+    while (startPos > 0 && (pos - startPos) < 2 && samples[startPos - 1].act.activityScore >= anchor.act.activityScore - 6) {
+      startPos--;
+    }
+    while (endPos < samples.length - 1 && (endPos - pos) < 2 && samples[endPos + 1].act.activityScore >= anchor.act.activityScore - 6) {
+      endPos++;
+    }
+
+    const sDate = samples[startPos].date;
+    const eDate = new Date(samples[endPos].date.getTime() + 3600 * 1000);
+    const nowRef = new Date(h.time[startIdx]);
+    const dayDiff = Math.round((new Date(sDate.getFullYear(), sDate.getMonth(), sDate.getDate()) - new Date(nowRef.getFullYear(), nowRef.getMonth(), nowRef.getDate())) / 86400000);
+    const dayLabel = dayDiff === 0 ? 'Today' : dayDiff === 1 ? 'Tomorrow' : sDate.toLocaleDateString(undefined, { weekday: 'short' });
+    const fmtH = (d) => `${String(d.getHours()).padStart(2, '0')}:00`;
+
+    const reasons = [];
+    if (anchor.limno.weatherVolatilityScore < 40) reasons.push(`weather stabilizes (${anchor.limno.weatherVolatilityScore}/100 volatility)`);
+    if (anchor.limno.frontalState === 'pre_frontal') reasons.push(`falling barometer (${anchor.limno.pressureDelta12h} hPa/12h)`);
+    if (anchor.light.isTwilight) reasons.push(anchor.light.label.toLowerCase());
+    else if (anchor.light.isNight && speciesId === 'zander') reasons.push('night low-lux hunting window');
+    else if (anchor.light.phase === 'overcast') reasons.push('diffused overcast light');
+    if (anchor.limno.liveWindSpeed >= 7 && anchor.limno.liveWindSpeed <= 22) reasons.push(`${anchor.limno.liveWindSpeed} km/h ${anchor.limno.liveWindCardinal} wind chop`);
+    if (anchor.act.fieldLogCount > 0 && anchor.act.fieldLogDelta > 0) reasons.push(`matches your field logs (+${anchor.act.fieldLogDelta}%)`);
+    if (reasons.length === 0) reasons.push(`peak ${anchor.light.label.toLowerCase()} & steady barometer`);
+
+    return {
+      windowLabel: `${dayLabel} ${fmtH(sDate)}–${fmtH(eDate)}`,
+      peakScore: anchor.act.activityScore,
+      activityLabel: anchor.act.activityLabel,
+      offsetHours: anchor.offsetHours,
+      timeMinutes: anchor.date.getHours() * 60,
+      reason: reasons.join(' · ')
+    };
+  }
+
   global.TbilisiEcology = {
     SPECIES_META,
     evaluateSpeciesCloudField,
     analyzeClickedSpot,
     computeActivityAndSpawning,
+    findNextGoodWindow,
     getLightContext
   };
 })(window);

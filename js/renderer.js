@@ -245,6 +245,7 @@
         limno,
         hoverSample,
         clickedSpot,
+        fieldLogs,
         selectedAreaRank,
         animPhase
       } = state;
@@ -506,7 +507,27 @@
         }
       }
 
-      // 9. Hover Sonar Crosshair & Clicked Spot Waypoint Reticle
+      // 9. Field Log Real-Experience Markers + Hover Crosshair & Clicked Spot Reticle
+      if (layers.logs && Array.isArray(fieldLogs) && fieldLogs.length > 0) {
+        for (const lg of fieldLogs) {
+          if (!Number.isFinite(Number(lg.lat)) || !Number.isFinite(Number(lg.lon))) continue;
+          const [lmx, lmy] = bath.toMeters(Number(lg.lon), Number(lg.lat));
+          const [lsx, lsy] = worldToScreen(lmx, lmy);
+          const act = Number(lg.activityLevel || 3);
+          ctx.fillStyle = act >= 4 ? '#34d399' : act <= 2 ? '#f87171' : '#fbbf24';
+          ctx.strokeStyle = '#070b14';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(lsx, lsy - 6);
+          ctx.lineTo(lsx + 6, lsy);
+          ctx.lineTo(lsx, lsy + 6);
+          ctx.lineTo(lsx - 6, lsy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
       if (hoverSample) {
         const [hx, hy] = worldToScreen(hoverSample.mx, hoverSample.my);
         ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';

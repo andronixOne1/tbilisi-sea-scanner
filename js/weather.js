@@ -101,8 +101,20 @@
     };
   }
 
-  async function fetchLiveWeather() {
-    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${STATION_CENTER.lat}&longitude=${STATION_CENTER.lon}&past_days=30&forecast_days=6&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation,precipitation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure,precipitation,soil_moisture_0_to_7cm&timezone=Asia%2FTbilisi`;
+  async function fetchLiveWeather(lake = null) {
+    const center = (lake && lake.center) ? lake.center : STATION_CENTER;
+    const wsList = (lake && Array.isArray(lake.weatherStations) && lake.weatherStations.length >= 3)
+      ? lake.weatherStations
+      : [
+          { id: 'nw', name: 'NW / Ghrmaghele', lat: 41.761, lon: 44.822 },
+          { id: 'center', name: 'Center (Over Water)', lat: center.lat, lon: center.lon },
+          { id: 'se', name: 'SE / Samgori', lat: 41.721, lon: 44.885 }
+        ];
+    const rivers = (lake && lake.floodRivers)
+      ? lake.floodRivers
+      : { a: { name: 'Aragvi', lat: 41.83, lon: 44.74 }, b: { name: 'Iori', lat: 41.80, lon: 45.05 } };
+
+    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${center.lat}&longitude=${center.lon}&past_days=30&forecast_days=6&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation,precipitation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure,precipitation,soil_moisture_0_to_7cm&timezone=Asia%2FTbilisi`;
 
     const res = await fetch(mainUrl);
     if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
@@ -115,28 +127,28 @@
     let currentIndex = times.findIndex((t) => t.startsWith(curTimeStr));
     if (currentIndex < 0) currentIndex = Math.max(0, times.length - 72);
 
-    // Non-blocking parallel spatial stations + GloFAS Aragvi & Iori river inflow discharge
+    // Non-blocking parallel spatial stations + GloFAS river inflow discharge
     let stations = [];
-    let riverDischarge = { isLive: false, aragvi: null, iori: null };
+    let riverDischarge = { isLive: false, riverAName: rivers.a.name, riverBName: rivers.b.name, aragvi: null, iori: null };
     try {
-      const nwUrl = `https://api.open-meteo.com/v1/forecast?latitude=41.761&longitude=44.822&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
-      const seUrl = `https://api.open-meteo.com/v1/forecast?latitude=41.721&longitude=44.885&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
-      const aragviUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=41.83&longitude=44.74&daily=river_discharge&past_days=14&forecast_days=5`;
-      const ioriUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=41.80&longitude=45.05&daily=river_discharge&past_days=14&forecast_days=5`;
+      const nwUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[0].lat}&longitude=${wsList[0].lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
+      const seUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[2].lat}&longitude=${wsList[2].lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
+      const aragviUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.a.lat}&longitude=${rivers.a.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
+      const ioriUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.b.lat}&longitude=${rivers.b.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
 
       const [nwR, seR, arR, ioR] = await Promise.allSettled([
         fetch(nwUrl), fetch(seUrl), fetch(aragviUrl), fetch(ioriUrl)
       ]);
       if (nwR.status === 'fulfilled' && nwR.value.ok) {
         const d = await nwR.value.json();
-        if (d.current) stations.push({ id: 'nw', name: 'NW / Ghrmaghele', ...d.current });
+        if (d.current) stations.push({ id: 'nw', name: wsList[0].name, ...d.current });
       }
       if (json.current) {
-        stations.push({ id: 'center', name: 'Center (Over Water)', ...json.current });
+        stations.push({ id: 'center', name: wsList[1].name, ...json.current });
       }
       if (seR.status === 'fulfilled' && seR.value.ok) {
         const d = await seR.value.json();
-        if (d.current) stations.push({ id: 'se', name: 'SE / Samgori', ...d.current });
+        if (d.current) stations.push({ id: 'se', name: wsList[2].name, ...d.current });
       }
       if (arR.status === 'fulfilled' && arR.value.ok) {
         const d = await arR.value.json();
@@ -159,6 +171,7 @@
     return {
       source: 'Open-Meteo Live (30d History + Forecast)',
       isLive: true,
+      lakeId: (lake && lake.id) || 'tbilisi_sea',
       fetchedAt: new Date().toISOString(),
       currentIndex,
       current: json.current,
@@ -252,8 +265,8 @@
   }
 
   // Live 10m Sentinel-2 L2A Water Clarity (NDTI) & Chlorophyll-a (NDCI) scanner via AWS Earth Search + geotiff.js
-  async function fetchLatestSentinel2(bounds) {
-    const CACHE_KEY = 'tbilisi_sentinel2_cache_v1';
+  async function fetchLatestSentinel2(bounds, lakeId = 'tbilisi_sea') {
+    const CACHE_KEY = `tbilisi_sentinel2_cache_${lakeId}_v1`;
     try {
       const cachedRaw = localStorage.getItem(CACHE_KEY);
       if (cachedRaw) {
@@ -358,7 +371,7 @@
 
     const payload = {
       isLive: true,
-      hasRaster: waterPx >= 120,
+      hasRaster: waterPx >= 18,
       fetchedAt: Date.now(),
       date: acqDate,
       cloudCover,
@@ -384,16 +397,20 @@
   }
 
   // Compute physical water surface temperature, thermocline, DO profile & daily history up to targetIdx
-  function computeLimnologyModel(weatherData, targetIdx, overrides = {}) {
+  function computeLimnologyModel(weatherData, targetIdx, overrides = {}, lakeConfig = {}) {
     const h = weatherData.hourly;
     const n = h.time.length;
     const endIdx = Math.max(24, Math.min(n - 1, targetIdx ?? weatherData.currentIndex));
+    const isShallowLake = lakeConfig.ecoType === 'shallow_vegetated' || (lakeConfig.maxDepthCap && lakeConfig.maxDepthCap <= 6);
+    const maxProfileZ = Math.max(4, Math.min(56, Math.ceil(lakeConfig.maxDepthCap || 35)));
+    const elevOffset = ((lakeConfig.elevationM || 539) - 539) * -0.0042;
+    const tauBase = lakeConfig.thermalTauBase || 145;
 
     const startDate = new Date(h.time[0]);
-    let waterSurf = seasonalWaterBaseline(new Date(startDate.getTime() - 10 * 86400000));
+    let waterSurf = seasonalWaterBaseline(new Date(startDate.getTime() - 10 * 86400000)) + elevOffset;
     const surfSeries = new Float32Array(n);
 
-    // Step through hourly history with air-water heat exchange + solar + wind cooling
+    // Step through hourly history with air-water heat exchange + solar + wind cooling scaled by lake volume
     for (let i = 0; i <= endIdx; i++) {
       const airT = h.temperature_2m[i] ?? 10;
       const windKmh = Math.max(0, h.wind_speed_10m[i] ?? 8);
@@ -401,16 +418,16 @@
       const cloudPct = h.cloud_cover[i] ?? 50;
 
       // Solar heating + reduced longwave loss under cloud cover - wind evaporative chill
-      const solarTerm = swRad * 0.0085;
+      const solarTerm = swRad * (isShallowLake ? 0.011 : 0.0085);
       const cloudInsul = (cloudPct - 50) * 0.012;
       const windChill = windKmh * 0.032;
       const tEq = airT + solarTerm + cloudInsul - windChill;
 
-      // Thermal inertia tau: deep reservoir (~150h calm, ~95h windy mixing)
-      const tauHours = Math.max(85, 155 - windKmh * 1.9);
+      const tauHours = isShallowLake
+        ? Math.max(14, tauBase - windKmh * 0.45)
+        : Math.max(85, tauBase - windKmh * 1.9);
       waterSurf += (tEq - waterSurf) / tauHours;
-      // Physical reservoir bounds (Tbilisi Sea rarely freezes <3.7C or exceeds 28C)
-      waterSurf = Math.max(3.7, Math.min(28.2, waterSurf));
+      waterSurf = Math.max(isShallowLake ? 2.5 : 3.7, Math.min(isShallowLake ? 29.5 : 28.2, waterSurf));
       surfSeries[i] = waterSurf;
     }
 
@@ -419,25 +436,28 @@
       targetDate.setHours(Math.floor(overrides.timeMinutes / 60), overrides.timeMinutes % 60, 0, 0);
     }
     let estSurfTemp = surfSeries[endIdx];
-    let estDeepTemp = seasonalDeepBaseline(targetDate);
+    let estDeepTemp = isShallowLake
+      ? Math.max(2.5, estSurfTemp - 1.1)
+      : seasonalDeepBaseline(targetDate) + elevOffset * 0.6;
 
     // Apply optional user simulation overrides & field surface water temp calibration
     if (typeof overrides.waterTempOffset === 'number' && overrides.waterTempOffset !== 0) {
-      estSurfTemp = Math.max(3.7, Math.min(28.5, estSurfTemp + overrides.waterTempOffset));
-      if (overrides.waterTempOffset > 4) {
+      estSurfTemp = Math.max(2.5, Math.min(29.5, estSurfTemp + overrides.waterTempOffset));
+      if (!isShallowLake && overrides.waterTempOffset > 4) {
         estDeepTemp = Math.min(11.5, estDeepTemp + overrides.waterTempOffset * 0.22);
       }
     } else if (overrides.waterTempAnchor && typeof overrides.waterTempAnchor.temp === 'number') {
       const ageDays = Math.max(0, overrides.waterTempAnchor.ageDays || 0);
       const anchorWeight = 0.78 * Math.exp(-ageDays / 6);
-      estSurfTemp = Math.max(3.7, Math.min(28.5, estSurfTemp * (1 - anchorWeight) + overrides.waterTempAnchor.temp * anchorWeight));
+      estSurfTemp = Math.max(2.5, Math.min(29.5, estSurfTemp * (1 - anchorWeight) + overrides.waterTempAnchor.temp * anchorWeight));
     }
     if (typeof overrides.forcedSurfTemp === 'number') {
       estSurfTemp = overrides.forcedSurfTemp;
-      // Adjust deep temp coherently for seasonal simulation
-      estDeepTemp = estSurfTemp < 9 ? Math.max(4.0, estSurfTemp - 0.5)
-        : estSurfTemp < 16.5 ? Math.max(4.5, estSurfTemp * 0.62)
-        : Math.min(11.2, 6.0 + (estSurfTemp - 16) * 0.35);
+      estDeepTemp = isShallowLake
+        ? Math.max(2.5, estSurfTemp - (estSurfTemp > 18 ? 1.8 : 0.4))
+        : (estSurfTemp < 9 ? Math.max(4.0, estSurfTemp - 0.5)
+          : estSurfTemp < 16.5 ? Math.max(4.5, estSurfTemp * 0.62)
+          : Math.min(11.2, 6.0 + (estSurfTemp - 16) * 0.35));
     }
 
     estDeepTemp = Math.min(estSurfTemp - 0.1, estDeepTemp);
@@ -585,14 +605,24 @@
     const tempGradient = estSurfTemp - estDeepTemp;
     let regime = 'winter';
     let regimeLabel = 'Winter Wind-Mixed Isothermal';
-    let thermoclineDepth = null; // null when mixed/turnover
+    let thermoclineDepth = null; // null when mixed/turnover or shallow lake
 
     if (estSurfTemp <= 8.8) {
       regime = 'winter';
-      regimeLabel = 'Winter Ice-Free Wind-Mixed';
+      regimeLabel = isShallowLake ? 'Winter Shallow Wind-Mixed' : 'Winter Ice-Free Wind-Mixed';
+      thermoclineDepth = null;
+    } else if (isShallowLake) {
+      if (estSurfTemp < 16.5) {
+        const idx10d = Math.max(0, endIdx - 240);
+        const isCooling = estSurfTemp < surfSeries[idx10d] - 0.4;
+        regime = isCooling ? 'autumn_turnover' : 'spring_turnover';
+        regimeLabel = isCooling ? 'Autumn Shallow Cooling' : 'Spring Shallow Warming';
+      } else {
+        regime = 'summer_shallow';
+        regimeLabel = `Shallow Eutrophic Summer (~${estSurfTemp.toFixed(1)}°C Mixed)`;
+      }
       thermoclineDepth = null;
     } else if (estSurfTemp < 16.5 || (tempGradient < 4.5 && effectiveMixWind > 14)) {
-      // Check if warming (Apr-May) or cooling (Oct-Nov) by comparing 10 days ago
       const idx10d = Math.max(0, endIdx - 240);
       const isCooling = estSurfTemp < surfSeries[idx10d] - 0.4;
       regime = isCooling ? 'autumn_turnover' : 'spring_turnover';
@@ -600,7 +630,6 @@
       thermoclineDepth = null;
     } else {
       regime = 'summer_stratified';
-      // Thermocline deepens with wind energy and surface heat (typically 6.5m .. 14.5m)
       thermoclineDepth = Math.max(
         5.8,
         Math.min(15.2, 6.2 + (effectiveMixWind * 0.24) + Math.max(0, estSurfTemp - 18) * 0.28)
@@ -608,24 +637,27 @@
       regimeLabel = `Stratified Thermocline (~${thermoclineDepth.toFixed(1)} m)`;
     }
 
-    // Build vertical water column profile (0m to 35m every 1m)
+    // Build vertical water column profile (0m to maxProfileZ)
     const profile = [];
-    for (let z = 0; z <= 35; z++) {
+    for (let z = 0; z <= maxProfileZ; z++) {
       let tZ, doZ;
-      if (regime === 'winter') {
-        // Slight cooling at top if very cold air, mild ~4.5-5.5C deep stability
+      if (isShallowLake) {
+        const zFrac = z / Math.max(1, maxProfileZ);
+        tZ = estSurfTemp - (estSurfTemp - estDeepTemp) * Math.pow(zFrac, 1.3);
+        const baseSurfDO = regime === 'winter' ? 11.2 : regime === 'summer_shallow' ? Math.max(5.8, 8.6 - (estSurfTemp - 17) * 0.25 + effectiveMixWind * 0.05) : 9.4;
+        const botDrop = regime === 'summer_shallow' ? 2.4 : 1.1;
+        doZ = baseSurfDO - zFrac * botDrop;
+      } else if (regime === 'winter') {
         tZ = estSurfTemp + (estDeepTemp - estSurfTemp) * Math.min(1, z / 16);
-        doZ = 11.4 - (z / 35) * 1.4 + Math.min(0.8, effectiveMixWind * 0.03);
+        doZ = 11.4 - (z / maxProfileZ) * 1.4 + Math.min(0.8, effectiveMixWind * 0.03);
       } else if (regime === 'spring_turnover' || regime === 'autumn_turnover') {
         tZ = estSurfTemp - (estSurfTemp - estDeepTemp) * 0.35 * (1 - Math.exp(-z / 18));
-        doZ = 9.8 - (z / 35) * 2.1 + Math.min(0.6, effectiveMixWind * 0.025);
+        doZ = 9.8 - (z / maxProfileZ) * 2.1 + Math.min(0.6, effectiveMixWind * 0.025);
       } else {
-        // Stratified tanh thermocline profile
         const sharpness = Math.max(1.8, 3.2 - effectiveMixWind * 0.04);
         const frac = 0.5 * (1 + Math.tanh((z - thermoclineDepth) / sharpness));
         tZ = estSurfTemp - (estSurfTemp - estDeepTemp) * frac;
 
-        // Oxygen stays 7.5-9.2 mg/L above thermocline, drops across oxycline toward 1.4-2.8 mg/L below 20m
         const oxyDepth = thermoclineDepth + 3.2;
         const oxyFrac = 0.5 * (1 + Math.tanh((z - oxyDepth) / 4.2));
         const surfDO = Math.max(7.2, 9.5 - (estSurfTemp - 16) * 0.14 + Math.min(0.7, effectiveMixWind * 0.02));
@@ -642,15 +674,14 @@
 
     // Helper to query T(z) and DO(z) at continuous depth z
     function getColumnAt(z, inflowBoost = 0, nwCool = 0) {
-      const zClamped = Math.max(0, Math.min(35, z));
+      const zClamped = Math.max(0, Math.min(maxProfileZ, z));
       const z0 = Math.floor(zClamped);
-      const z1 = Math.min(35, z0 + 1);
+      const z1 = Math.min(maxProfileZ, z0 + 1);
       const f = zClamped - z0;
       const baseT = profile[z0].temp * (1 - f) + profile[z1].temp * f;
       const baseDO = profile[z0].do * (1 - f) + profile[z1].do * f;
 
-      // Inflows slightly cool summer surface & boost DO
-      const cooling = (regime === 'summer_stratified' ? -1.4 : -0.3) * nwCool - 0.7 * inflowBoost * (regime === 'summer_stratified' ? 1 : 0.2);
+      const cooling = (regime === 'summer_stratified' || regime === 'summer_shallow' ? -1.1 : -0.3) * nwCool - 0.6 * inflowBoost * (regime === 'summer_stratified' ? 1 : 0.25);
       const doFinal = Math.min(13.0, baseDO + inflowBoost * 1.5);
       return {
         temp: baseT + cooling,
@@ -706,6 +737,11 @@
       frontalState,
       isWarmingSeason,
       seasonHint: overrides.seasonHint || null,
+      isShallowLake,
+      maxProfileZ,
+      lakeId: lakeConfig.id || weatherData.lakeId || 'tbilisi_sea',
+      riverAName: (weatherData.riverDischarge && weatherData.riverDischarge.riverAName) || (lakeConfig.floodRivers && lakeConfig.floodRivers.a.name) || 'Aragvi',
+      riverBName: (weatherData.riverDischarge && weatherData.riverDischarge.riverBName) || (lakeConfig.floodRivers && lakeConfig.floodRivers.b.name) || 'Iori',
       regime,
       regimeLabel,
       thermoclineDepth: thermoclineDepth ? Number(thermoclineDepth.toFixed(1)) : null,

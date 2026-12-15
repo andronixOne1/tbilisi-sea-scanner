@@ -90,9 +90,10 @@
     return result;
   }
 
-  function createMapRenderer(canvas, bath) {
+  function createMapRenderer(canvas, initialBath) {
+    let bath = initialBath;
     const ctx = canvas.getContext('2d');
-    const contourLevels = [2, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40];
+    let contourLevels = [2, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40];
     let contours = {};
 
     // Build offscreen bathymetry raster canvas
@@ -101,50 +102,66 @@
     bathyCanvas.height = bath.rows;
     const bCtx = bathyCanvas.getContext('2d');
 
-    // Build offscreen 15-50m perimeter weed belt raster canvas
+    // Build offscreen weed / reedbed raster canvas
     const weedCanvas = document.createElement('canvas');
     weedCanvas.width = bath.cols;
     weedCanvas.height = bath.rows;
     const wCtx = weedCanvas.getContext('2d');
-    const wImg = wCtx.createImageData(bath.cols, bath.rows);
 
-    for (let i = 0; i < bath.cols * bath.rows; i++) {
-      const off = i * 4;
-      if (!bath.inside[i]) {
-        wImg.data[off + 3] = 0;
-        continue;
+    function rebuildWeedLayer() {
+      const wImg = wCtx.createImageData(bath.cols, bath.rows);
+      const reedArr = bath.reedDensity || null;
+      for (let i = 0; i < bath.cols * bath.rows; i++) {
+        const off = i * 4;
+        if (!bath.inside[i]) {
+          wImg.data[off + 3] = 0;
+          continue;
+        }
+        const wd = bath.weedDensity[i];
+        const we = bath.weedEdgeScore[i];
+        const rd = reedArr ? reedArr[i] : 0;
+        if (wd > 0.05 || we > 0.25 || rd > 0.15) {
+          const isReed = rd > 0.45;
+          const isEdge = !isReed && we > 0.55;
+          wImg.data[off] = isReed ? 180 : isEdge ? 132 : 34;
+          wImg.data[off + 1] = isReed ? 155 : isEdge ? 204 : 165;
+          wImg.data[off + 2] = isReed ? 48 : isEdge ? 22 : 95;
+          wImg.data[off + 3] = Math.min(210, Math.round((Math.max(wd, rd) * 0.60 + we * 0.35) * 195));
+        }
       }
-      const wd = bath.weedDensity[i];
-      const we = bath.weedEdgeScore[i];
-      if (wd > 0.05 || we > 0.25) {
-        const isEdge = we > 0.55;
-        wImg.data[off] = isEdge ? 132 : 34;
-        wImg.data[off + 1] = isEdge ? 204 : 165;
-        wImg.data[off + 2] = isEdge ? 22 : 95;
-        wImg.data[off + 3] = Math.min(200, Math.round((wd * 0.55 + we * 0.35) * 185));
-      }
+      wCtx.putImageData(wImg, 0, 0);
     }
-    wCtx.putImageData(wImg, 0, 0);
 
     function refreshBathymetry() {
+      const maxCap = bath.maxDepthCap || 45;
+      if (maxCap <= 5) {
+        contourLevels = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
+      } else if (maxCap >= 50) {
+        contourLevels = [2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+      } else {
+        contourLevels = [2, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40];
+      }
+
       contours = extractContours(
         bath.depth, bath.inside, bath.cols, bath.rows,
         contourLevels, bath.x0, bath.y1, bath.cellW, bath.cellH
       );
       const bImg = bCtx.createImageData(bath.cols, bath.rows);
+      const depthScale = maxCap <= 5 ? (34 / maxCap) : maxCap >= 50 ? (45 / maxCap) : 1.0;
       for (let i = 0; i < bath.cols * bath.rows; i++) {
         const off = i * 4;
         if (!bath.inside[i]) {
           bImg.data[off + 3] = 0;
           continue;
         }
-        const [r, g, b, a] = lerpColorStops(BATHY_STOPS, bath.depth[i]);
+        const [r, g, b, a] = lerpColorStops(BATHY_STOPS, bath.depth[i] * depthScale);
         bImg.data[off] = r;
         bImg.data[off + 1] = g;
         bImg.data[off + 2] = b;
         bImg.data[off + 3] = a;
       }
       bCtx.putImageData(bImg, 0, 0);
+      rebuildWeedLayer();
     }
     refreshBathymetry();
 
@@ -159,10 +176,15 @@
     fogCanvas.height = bath.rows;
     const fCtx = fogCanvas.getContext('2d');
 
-    // Web-Mercator tile cache for real Satellite / Street Map overlay around Tbilisi Sea
+    function setBathymetry(newBath) {
+      bath = newBath;
+      refreshBathymetry();
+      fitToCanvas();
+    }
+
+    // Web-Mercator tile cache for real Satellite / Street Map overlay
     const tileCache = new Map();
     const DEG_RAD = Math.PI / 180;
-    const mPerLonApprox = 111320 * Math.cos(41.742056 * DEG_RAD);
 
     function getTileImage(url) {
       let entry = tileCache.get(url);
@@ -201,9 +223,11 @@
     }
 
     function drawTileLayer(w, h, mode) {
-      const pxPerDegLon = view.zoom * mPerLonApprox;
+      const centerLat = (bath.lakeConfig && bath.lakeConfig.center && bath.lakeConfig.center.lat) || 41.742056;
+      const mPerLonDyn = 111320 * Math.cos(centerLat * DEG_RAD);
+      const pxPerDegLon = view.zoom * mPerLonDyn;
       const zFloat = Math.log2((pxPerDegLon * 360) / 256);
-      const z = Math.max(12, Math.min(17, Math.round(zFloat)));
+      const z = Math.max(12, Math.min(18, Math.round(zFloat)));
       const maxTile = Math.pow(2, z) - 1;
 
       const [wxMin, wyMax] = screenToWorld(0, 0);
@@ -405,9 +429,11 @@
         ctx.restore();
       }
 
+      const cellScreenW = bath.cellW * view.zoom;
+
       if (layers.fog) {
         ctx.save();
-        ctx.filter = `blur(${Math.max(2, Math.round(view.zoom * 22))}px)`;
+        ctx.filter = `blur(${Math.max(1.5, Math.min(8, Math.round(cellScreenW * 0.9)))}px)`;
         ctx.globalAlpha = 0.72;
         ctx.drawImage(fogCanvas, bx0, by0, bw, bh);
         ctx.restore();
@@ -416,11 +442,11 @@
       // 4. Marching Squares Depth Contours
       if (layers.contours) {
         for (const level of contourLevels) {
-          const isMajor = level % 10 === 0 || level === 5;
+          const isMajor = bath.maxDepthCap <= 5 ? (level === 1 || level === 2 || level === 3) : (level % 10 === 0 || level === 5);
           ctx.strokeStyle = isMajor ? 'rgba(125, 211, 252, 0.34)' : 'rgba(125, 211, 252, 0.14)';
           ctx.lineWidth = isMajor ? 1.15 : 0.75;
           ctx.beginPath();
-          const segs = contours[level];
+          const segs = contours[level] || [];
           for (let i = 0; i < segs.length; i++) {
             const [[ax, ay], [bx, by]] = segs[i];
             const [sax, say] = worldToScreen(ax, ay);
@@ -431,10 +457,10 @@
           ctx.stroke();
 
           // Sparse clean depth labels on major contours when zoomed in enough
-          if (isMajor && segs.length > 18 && view.zoom > 0.085) {
+          if (isMajor && segs.length > 14 && cellScreenW > 2.2) {
             ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
             ctx.font = '600 9px "JetBrains Mono", monospace';
-            const stride = Math.max(24, Math.floor(segs.length / 4));
+            const stride = Math.max(20, Math.floor(segs.length / 4));
             for (let i = Math.floor(stride / 2); i < segs.length; i += stride) {
               const [[ax, ay], [bx, by]] = segs[i];
               const [lx, ly] = worldToScreen((ax + bx) * 0.5, (ay + by) * 0.5);
@@ -444,16 +470,14 @@
         }
       }
 
-      // 5. Variable-Opacity Fish Concentration Clouds (multi-pass feathered cloud glow)
+      // 5. Variable-Opacity Fish Concentration Clouds (multi-pass feathered cloud glow scaled by cell pixels)
       if (layers.clouds && cloudResult) {
         ctx.save();
-        // First soft ambient bloom pass so low-opacity fringes feather organically
-        ctx.filter = `blur(${Math.max(4, Math.round(view.zoom * 55))}px)`;
+        ctx.filter = `blur(${Math.max(3, Math.min(18, Math.round(cellScreenW * 2.1)))}px)`;
         ctx.globalAlpha = 0.78;
         ctx.drawImage(cloudCanvas, bx0, by0, bw, bh);
 
-        // Second crisp core concentration pass
-        ctx.filter = `blur(${Math.max(1.5, Math.round(view.zoom * 18))}px)`;
+        ctx.filter = `blur(${Math.max(1.5, Math.min(8, Math.round(cellScreenW * 0.75)))}px)`;
         ctx.globalAlpha = 0.88;
         ctx.drawImage(cloudCanvas, bx0, by0, bw, bh);
         ctx.restore();
@@ -463,7 +487,7 @@
           const area = cloudResult.suggestions.find((s) => s.rank === selectedAreaRank);
           if (area) {
             const [ax, ay] = worldToScreen(area.mx, area.my);
-            const radPx = Math.max(26, 310 * view.zoom);
+            const radPx = Math.max(24, Math.min(72, ((bath.lakeSpanM || 6000) * 0.055) * view.zoom));
             const pulse = 0.85 + 0.15 * Math.sin(animPhase * 3.5);
             const grad = ctx.createRadialGradient(ax, ay, radPx * 0.15, ax, ay, radPx * 1.25);
             grad.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
@@ -485,21 +509,22 @@
         }
       }
 
-      // 6. Live Wind Drift Streamlines over the water
+      // 6. Live Wind Drift Streamlines over the water (grid scaled cleanly to lake size)
       if (layers.wind && limno) {
         const pushRad = ((limno.liveWindDir + 180) % 360) * Math.PI / 180;
         const dx = Math.sin(pushRad);
         const dy = -Math.cos(pushRad); // canvas Y is down
         const windNorm = Math.min(1, limno.liveWindSpeed / 30);
         const arrowLen = 14 + windNorm * 24;
-        const stepM = 580;
+        const stepM = Math.max(40, Math.min(580, Math.round((bath.x1 - bath.x0) / 14)));
+        const margin = Math.round(stepM * 0.45);
 
         ctx.strokeStyle = `rgba(224, 242, 254, ${0.18 + windNorm * 0.34})`;
         ctx.fillStyle = `rgba(224, 242, 254, ${0.24 + windNorm * 0.40})`;
         ctx.lineWidth = 1.25;
 
-        for (let my = bath.y0 + 300; my <= bath.y1 - 300; my += stepM) {
-          for (let mx = bath.x0 + 300; mx <= bath.x1 - 300; mx += stepM) {
+        for (let my = bath.y0 + margin; my <= bath.y1 - margin; my += stepM) {
+          for (let mx = bath.x0 + margin; mx <= bath.x1 - margin; mx += stepM) {
             const sample = bath.sampleAtMeters(mx, my);
             if (!sample) continue;
             const shift = ((animPhase * (18 + windNorm * 35)) % 40) - 20;
@@ -527,6 +552,45 @@
       }
 
       ctx.restore(); // End shoreline clip
+
+      // 6b. Render OSM Emergent Reedbeds (Lisi) & Wooden Piers (Lisi / Turtle) outside/along banks
+      if (layers.weeds && Array.isArray(bath.reedPolygonsM) && bath.reedPolygonsM.length > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(202, 178, 72, 0.22)';
+        ctx.strokeStyle = 'rgba(202, 178, 72, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([4, 3]);
+        for (const ring of bath.reedPolygonsM) {
+          if (ring.length < 3) continue;
+          ctx.beginPath();
+          for (let i = 0; i < ring.length; i++) {
+            const [rx, ry] = worldToScreen(ring[i][0], ring[i][1]);
+            if (i === 0) ctx.moveTo(rx, ry);
+            else ctx.lineTo(rx, ry);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (Array.isArray(bath.piersM) && bath.piersM.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.45)';
+        ctx.lineWidth = 2.0;
+        for (const pr of bath.piersM) {
+          if (pr.length < 2) continue;
+          ctx.beginPath();
+          for (let i = 0; i < pr.length; i++) {
+            const [px, py] = worldToScreen(pr[i][0], pr[i][1]);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
       // 7. Crisp C-MAP Shoreline Rim
       clipShorelinePath(ctx);
@@ -725,8 +789,7 @@
 
       // 10. Dynamic Scale Bar (bottom-left)
       const targetBarPx = 110;
-      const metersApprox = targetBarPx / view.zoom;
-      const niceSteps = [100, 200, 250, 500, 1000, 1500, 2000];
+      const niceSteps = [25, 50, 100, 200, 250, 500, 1000, 1500, 2000];
       let barM = niceSteps[0];
       for (const s of niceSteps) {
         if (s * view.zoom <= 145) barM = s;
@@ -766,6 +829,7 @@
       fitToCanvas,
       worldToScreen,
       screenToWorld,
+      setBathymetry,
       refreshBathymetry,
       updateCloudTexture,
       render
@@ -886,14 +950,15 @@
     const pad = { l: 28, r: 12, t: 10, b: 18 };
     const cw = w - pad.l - pad.r;
     const ch = h - pad.t - pad.b;
-    const maxZ = 30;
+    const isShallow = limno.isShallowLake;
+    const maxZ = isShallow ? Math.max(4, limno.maxProfileZ || 4) : (limno.maxProfileZ >= 42 ? 45 : 30);
     const profile = limno.profile.filter((p) => p.depth <= maxZ);
 
     const yOf = (z) => pad.t + (z / maxZ) * ch;
     const xTemp = (t) => pad.l + (Math.max(0, Math.min(30, t)) / 30) * cw;
     const xDO = (d) => pad.l + (Math.max(0, Math.min(14, d)) / 14) * cw;
 
-    // Shade Pierce et al. (2013) preferred pike thermal zone (16-21°C) on Temp axis
+    // Shade preferred predator thermal zone (16-21°C) on Temp axis
     const tx1 = xTemp(16), tx2 = xTemp(21);
     ctx.fillStyle = 'rgba(249, 115, 22, 0.10)';
     ctx.fillRect(tx1, pad.t, tx2 - tx1, ch);
@@ -902,12 +967,14 @@
     ctx.fillStyle = 'rgba(239, 68, 68, 0.12)';
     ctx.fillRect(pad.l, pad.t, xDO(2.5) - pad.l, ch);
 
-    // Depth grid lines (0, 10, 20, 30m)
+    // Depth grid lines scaled to lake depth
+    const zTicks = isShallow ? [0, 1, 2, 3, 4] : maxZ >= 42 ? [0, 15, 30, 45] : [0, 10, 20, 30];
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
     ctx.fillStyle = '#64748b';
     ctx.font = '500 9px "JetBrains Mono", monospace';
     ctx.textAlign = 'right';
-    [0, 10, 20, 30].forEach((z) => {
+    zTicks.forEach((z) => {
+      if (z > maxZ) return;
       const y = yOf(z);
       ctx.beginPath();
       ctx.moveTo(pad.l, y);

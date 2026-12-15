@@ -4,17 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">TS</div>
+        <div class="brand-mark" id="brandMark">TS</div>
         <div>
-          <div class="brand-title">Tbilisi Sea Scanner · C-MAP Genesis Habitat Mapper</div>
-          <div class="brand-sub">41.742°N 44.855°E · 30-Day Weather & Wind Limnology · 15–50m Weed Belt</div>
+          <div class="brand-title" id="brandTitle">Tbilisi Sea Scanner · C-MAP Genesis Habitat Mapper</div>
+          <div class="brand-sub" id="brandSub">41.742°N 44.855°E · 30-Day Weather &amp; Wind Limnology · 15–50m Weed Belt</div>
         </div>
+      </div>
+
+      <div class="lake-tabs" id="lakeTabs" role="tablist" aria-label="Lake Selector">
+        <button class="lake-btn active" data-lake="tbilisi_sea" type="button">Tbilisi Sea</button>
+        <button class="lake-btn" data-lake="lisi_lake" type="button">Lisi Lake</button>
+        <button class="lake-btn" data-lake="turtle_lake" type="button">Turtle Lake</button>
+        <button class="lake-btn" data-lake="algeti_reservoir" type="button">Algeti Res.</button>
       </div>
 
       <div class="species-tabs" id="speciesTabs">
@@ -61,7 +68,7 @@
           <div class="legend-swatches">
             <div class="swatch-item">
               <span class="swatch-box" style="background:rgba(132,204,22,0.8)"></span>
-              <span>15–50m Weed Edge</span>
+              <span id="legendWeedLabel">15–50m Weed Edge</span>
             </div>
             <div class="swatch-item">
               <span class="swatch-box" style="background:rgba(214,186,132,0.75)"></span>
@@ -69,7 +76,7 @@
             </div>
             <div class="swatch-item">
               <span class="swatch-box" style="background:#0f5496"></span>
-              <span>0–45m</span>
+              <span id="legendDepthLabel">0–45m</span>
             </div>
             <div class="swatch-item">
               <span class="swatch-box" style="background:transparent;border:2px solid #22c55e"></span>
@@ -100,7 +107,7 @@
           <div class="hud-layers-body">
             <label class="layer-toggle"><input type="checkbox" id="chkClouds" checked /> Concentration Clouds</label>
             <label class="layer-toggle"><input type="checkbox" id="chkShoreSpots" checked /> Safe Shore Spots (Wind)</label>
-            <label class="layer-toggle"><input type="checkbox" id="chkWeeds" checked /> 15–50m Weed Belt</label>
+            <label class="layer-toggle"><input type="checkbox" id="chkWeeds" checked /> <span id="chkWeedsLabel">15–50m Weed Belt</span></label>
             <label class="layer-toggle"><input type="checkbox" id="chkFog" checked /> Sandy Fog &amp; Clarity</label>
             <label class="layer-toggle"><input type="checkbox" id="chkContours" checked /> Depth Contours</label>
             <label class="layer-toggle"><input type="checkbox" id="chkBathy" checked /> C-MAP Depth Shading</label>
@@ -447,11 +454,12 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js" defer></script>
-  <script src="js/tbilisi_data.js?v=5"></script>
-  <script src="js/bathymetry.js?v=5"></script>
-  <script src="js/weather.js?v=5"></script>
-  <script src="js/ecology.js?v=5"></script>
-  <script src="js/renderer.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/tbilisi_data.js?v=6"></script>
+  <script src="js/lakes_data.js?v=6"></script>
+  <script src="js/bathymetry.js?v=6"></script>
+  <script src="js/weather.js?v=6"></script>
+  <script src="js/ecology.js?v=6"></script>
+  <script src="js/renderer.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>

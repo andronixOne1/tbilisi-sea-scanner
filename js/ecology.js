@@ -495,7 +495,11 @@
   }
 
   function evaluateSpeciesCloudField(bath, limno, speciesId, options = {}) {
-    const { cols, rows, inside, depth, shoreDist, slope, weedDensity, weedEdgeScore, hardBottom, inflowWeight, nwCoolingWeight, basinFactor, baseTurbidity, sandyFloor, landmarkM } = bath;
+    const { cols, rows, inside, depth, shoreDist, slope, weedDensity, weedEdgeScore, reedDensity, hardBottom, inflowWeight, nwCoolingWeight, basinFactor, baseTurbidity, sandyFloor, landmarkM } = bath;
+    const isShallow = bath.ecoType === 'shallow_vegetated' || (bath.maxDepthCap && bath.maxDepthCap <= 6);
+    const isAlgeti = bath.lakeId === 'algeti_reservoir';
+    const isLisi = bath.lakeId === 'lisi_lake';
+    const isTurtle = bath.lakeId === 'turtle_lake';
     const total = cols * rows;
     const raw = new Float32Array(total);
     const turbidityField = new Float32Array(total);
@@ -609,28 +613,34 @@
       let score = 0;
 
       if (speciesId === 'large_pike') {
-        if (limno.regime === 'summer_stratified') {
+        if (isShallow) {
+          // Shallow Vegetated Reed Lakes (Eklov 1997; Skov & Koed 2004):
+          // Large pike dominate outer reedbed-to-open-water ecotones (1.8-3.8m) & deeper bowl slopes;
+          // during summer heat (summer_shallow), avoid oxygen-depleted dense shallow reed interiors (<1.2m).
+          const reed = reedDensity ? reedDensity[i] : 0;
+          const stagnantReedPenalty = (limno.regime === 'summer_shallow' && reed > 0.50 && d < 1.35) ? 0.42 : 1.0;
+          const targetZ = light.isTwilight ? (isTurtle ? 2.1 : 2.3) : light.isNight ? (isTurtle ? 2.6 : 2.9) : (isTurtle ? 2.8 : 3.1);
+          const depthBand = gauss(d, targetZ, isTurtle ? 0.95 : 1.15);
+          const ecotone = 0.36 + 0.56 * we + 0.28 * hb + 0.22 * sl + 0.28 * inf + 0.16 * windw * windActive;
+          score = depthBand * ecotone * stagnantReedPenalty;
+        } else if (limno.regime === 'summer_stratified') {
           // Pierce et al. (2013): Large pike suspend in 16-20°C band above 2.5-3 mg/L DO
           const zOpt = limno.thermoclineDepth || 10.5;
           const evalZ = Math.min(d, zOpt);
           const colPref = limno.getColumnAt(evalZ, inf, nwc);
           const tempSuit = gauss(colPref.temp, 17.8, 2.3);
           const doSuit = colPref.do < 2.2 ? 0.05 : colPref.do < 3.2 ? 0.45 : 1.0;
-          // At dawn/dusk, big pike make brief shallow raids toward 5-9m weed-edge drops
           const twilightShallow = light.isTwilight ? gauss(d, 7.0, 2.6) * (0.45 + 0.55 * we) * 0.55 : 0;
           const depthBand = d < 5.5 ? gauss(d, 8.5, 2.5) * 0.35 : (gauss(d, zOpt + 1.5, 4.8) * 0.72 + gauss(d, 14, 7.5) * 0.28);
           const structureBoost = 0.52 + 0.32 * sl + 0.22 * windw * windActive + 0.28 * inf + 0.14 * we;
           score = Math.max(tempSuit * doSuit * depthBand * structureBoost, twilightShallow * structureBoost);
         } else if (limno.regime === 'spring_turnover' || limno.regime === 'autumn_turnover') {
-          // Turnover: unshackled! Dawn/dusk tighter to 2-6m weed edge & inflows; midday slightly wider 4-9m
           const targetZ = light.isTwilight ? 4.2 : light.isNight ? 7.2 : 5.6;
           const depthBand = gauss(d, targetZ, 3.2);
           const windShift = windActive * 0.32 * windw;
           const structure = 0.42 + (light.isTwilight ? 0.44 : 0.30) * we + 0.26 * sl + 0.25 * inf + windShift;
           score = depthBand * structure;
         } else {
-          // Winter wind-mixed isothermal (4-8°C):
-          // Dawn/dusk lifts onto 7-12m edges/inflows; sunny afternoon warms N/NW shelves; night rests deeper 13-19m
           const targetZ = light.isTwilight ? 9.5 : light.isNight ? 15.0 : 13.0 - light.afternoonWarmth * 1.8;
           const afternoonSun = light.afternoonWarmth * (1 - bFac * 0.25) * gauss(d, 8.0, 3.2) * 0.35;
           const depthBand = gauss(d, targetZ, 4.0);
@@ -638,7 +648,16 @@
           score = depthBand * structure;
         }
       } else if (speciesId === 'small_pike') {
-        if (limno.regime === 'summer_stratified') {
+        if (isShallow) {
+          // Skov & Koed (2004) / Eklov (1997): Sub-adult pike use dense emergent reeds & submerged macrophytes (0.8-2.4m)
+          // for structural ambush cover and cannibalism avoidance.
+          const reed = reedDensity ? reedDensity[i] : 0;
+          const summerDOGuard = (limno.regime === 'summer_shallow' && d < 0.9 && reed > 0.65) ? 0.55 : 1.0;
+          const targetZ = light.isTwilight ? 1.4 : light.isNight ? 2.1 : 1.7;
+          const depthBand = gauss(d, targetZ, 0.85);
+          const vegCover = 0.28 + 0.52 * Math.max(wd, reed) + 0.42 * we + 0.22 * inf + 0.16 * hb;
+          score = depthBand * vegCover * summerDOGuard;
+        } else if (limno.regime === 'summer_stratified') {
           const targetZ = light.isTwilight ? 6.0 : light.isNight ? 9.5 : 8.4;
           const depthBand = gauss(d, targetZ, 3.2);
           const coverScore = 0.25 + (light.isTwilight ? 0.72 : 0.56) * we + 0.28 * wd * 0.65 + 0.26 * sl + 0.24 * inf;
@@ -651,15 +670,28 @@
           const coverScore = 0.35 + 0.58 * we + 0.30 * wd + 0.25 * inf + 0.22 * windw * windActive;
           score = depthBand * coverScore;
         } else {
-          // Winter: dawn/dusk pushes closer to 5-9m weed wall/inflows; midday sun warms shallower shelves; night drops 8-13m
           const targetZ = light.isTwilight ? 6.5 : light.isNight ? 10.2 : 8.2 - light.afternoonWarmth * 1.4;
           const depthBand = gauss(d, targetZ, 3.0);
           const coverScore = 0.36 + (light.isTwilight ? 0.52 : 0.36) * we + 0.32 * sl + 0.28 * leew * (0.4 + 0.6 * harshWind) + 0.18 * inf + light.afternoonWarmth * 0.22 * (1 - bFac * 0.3);
           score = depthBand * coverScore;
         }
       } else if (speciesId === 'perch') {
-        // Souchon & Tissot diurnal model across all seasons
-        if (limno.regime === 'winter') {
+        if (isShallow) {
+          // Persson & Eklov (1995) & Eklov (1997): In shallow pike-dominated vegetated lakes, perch partition toward
+          // piers, gravel/hard shelves, and outer open-water bowls (2.2-3.8m) away from dense reed ambush walls.
+          const reed = reedDensity ? reedDensity[i] : 0;
+          const pikeAvoid = 1.0 - Math.max(0, reed - 0.35) * 0.75;
+          const twilightMargin = gauss(d, 2.0, 0.8) * (0.35 + 0.50 * we + 0.35 * hb + 0.25 * inf);
+          const openBowl = gauss(d, isTurtle ? 2.9 : 3.2, 0.95) * (0.38 + 0.55 * hb + 0.28 * sl);
+          const tWeight = light.isTwilight ? 0.78 : light.isNight ? 0.18 : light.lowLightScore * 0.55;
+          score = (tWeight * twilightMargin + (1 - tWeight * 0.65) * openBowl) * pikeAvoid * (1 + 0.22 * windw * windActive);
+        } else if (isAlgeti) {
+          // Canyon reservoir perch: steep rocky points, creek mouths, and western inflow shelf (no dense littoral weed belt)
+          const shallowPoint = gauss(d, 5.5, 2.8) * (0.40 + 0.55 * hb + 0.36 * sl + 0.30 * inf);
+          const deepPoint = gauss(d, 11.2, 3.6) * (0.35 + 0.60 * hb + 0.38 * sl);
+          const tWeight = light.isTwilight ? 0.85 : light.isNight ? 0.20 : light.lowLightScore * 0.65;
+          score = (tWeight * shallowPoint + (1 - tWeight * 0.68) * deepPoint) * (1 + 0.24 * windw * windActive);
+        } else if (limno.regime === 'winter') {
           const twilightWall = gauss(d, 7.2, 2.5) * (0.32 + 0.58 * we + 0.25 * inf);
           const deepHumps = gauss(d, 11.8, 3.4) * (0.32 + 0.54 * hb + 0.35 * sl + 0.20 * leew * harshWind);
           const tWeight = light.isTwilight ? 0.72 : light.isNight ? 0.12 : 0.22;
@@ -672,19 +704,19 @@
           score = (activeWall * shallowWeedWall + (1 - activeWall * 0.72) * middayHumps) * windBonus;
         }
       } else if (speciesId === 'zander') {
-        // European deep-reservoir Zander: hates thick weeds; in bright clear water retreats deep,
-        // while in foggy sandy water (upper Small Sea) dim underwater lux lets them hunt 5-10m even at midday!
         const weedPenalty = 1.0 - wd * 0.88;
-        const cleanOutsideCorridor = Math.exp(-0.5 * Math.pow((sd - 66) / 18, 2));
+        const cleanOutsideCorridor = isAlgeti
+          ? Math.exp(-0.5 * Math.pow((sd - 42) / 22, 2))
+          : Math.exp(-0.5 * Math.pow((sd - 66) / 18, 2));
         const localDimness = Math.max(light.lowLightScore, clamp01((turb - 0.30) / 0.45));
-        const targetZ = limno.regime === 'winter'
-          ? (13.8 - localDimness * 5.2)
-          : (limno.regime === 'summer_stratified' ? (12.8 - localDimness * 5.6) : (10.2 - localDimness * 4.8));
-        const depthBand = gauss(d, targetZ, 3.6);
+        const targetZ = isAlgeti
+          ? (limno.regime === 'winter' ? (15.5 - localDimness * 6.0) : (limno.regime === 'summer_stratified' ? (13.8 - localDimness * 5.8) : (11.0 - localDimness * 5.2)))
+          : (limno.regime === 'winter' ? (13.8 - localDimness * 5.2) : (limno.regime === 'summer_stratified' ? (12.8 - localDimness * 5.6) : (10.2 - localDimness * 4.8)));
+        const depthBand = gauss(d, targetZ, isAlgeti ? 4.4 : 3.6);
         const doGuard = colBottom.do < 2.3 ? 0.12 : colBottom.do < 3.4 ? 0.55 : 1.0;
         const windTurbidityBoost = 1 + 0.35 * windw * (0.35 + 0.65 * windActive);
         const lowLightCorridorBoost = 0.28 + localDimness * 0.35;
-        const struct = 0.22 + 0.45 * Math.max(hb, sandy * 0.65) + 0.34 * sl + lowLightCorridorBoost * cleanOutsideCorridor + 0.20 * inf;
+        const struct = 0.22 + 0.48 * Math.max(hb, sandy * 0.65) + 0.36 * sl + lowLightCorridorBoost * cleanOutsideCorridor + (isAlgeti ? 0.30 : 0.20) * inf;
         score = depthBand * weedPenalty * doGuard * struct * windTurbidityBoost;
       }
 
@@ -735,8 +767,20 @@
       }
     }
 
-    // Build species-specific status notes
-    if (speciesId === 'large_pike') {
+    // Build species-specific status notes (adapted to shallow vegetated vs deep canyon/basin ecology)
+    if (isShallow) {
+      const reedTxt = isLisi ? 'OSM reedbed ecotone & open bowl' : 'Mtatsminda shaded drop & pier pilings';
+      if (speciesId === 'large_pike') {
+        targetDepthLabel = light.isTwilight ? '1.4–2.9 m (Reed Edge)' : `2.2–${bath.maxDepthCap || 3.8} m (Ecotone / Bowl)`;
+        keyDriverNote = `Eklöv (1997) shallow vegetated model (~${limno.estSurfTemp}°C): large pike ambush along the ${reedTxt}, avoiding warm shallow dead-reed pockets.`;
+      } else if (speciesId === 'small_pike') {
+        targetDepthLabel = '0.8–2.4 m (Reeds & Macrophytes)';
+        keyDriverNote = `Skov & Koed (2004): 45–65cm pike hold inside emergent reed margins & submerged weed gaps (0.8–2.4m) to ambush prey and avoid larger pike.`;
+      } else {
+        targetDepthLabel = light.isTwilight ? '1.3–2.6 m (Pier / Reed Margin)' : `2.1–${bath.maxDepthCap || 3.6} m (Open Bowl / Piers)`;
+        keyDriverNote = `Persson & Eklöv (1995): perch shift away from dense pike reedbeds toward pier pilings, gravel shelves & wind-oxygenated central pockets.`;
+      }
+    } else if (speciesId === 'large_pike') {
       if (limno.regime === 'summer_stratified') {
         const z = limno.thermoclineDepth || 10.5;
         targetDepthLabel = light.isTwilight
@@ -762,7 +806,10 @@
         keyDriverNote = `Winter stability (~${limno.estSurfTemp}°C): smaller pike drop to lower ledges outside the dormant weed line.`;
       }
     } else if (speciesId === 'perch') {
-      if (limno.regime === 'winter') {
+      if (isAlgeti) {
+        targetDepthLabel = light.lowLightScore >= 0.65 ? '3.5–8.5 m (Canyon Points / Inlet)' : '7–14 m (Canyon Rock Drops)';
+        keyDriverNote = `${light.label}: Algeti perch stack along rocky canyon spurs, south creek coves & the oxygenated western river shelf.`;
+      } else if (limno.regime === 'winter') {
         targetDepthLabel = light.isTwilight ? '5.5–10 m (Twilight Ledges)' : '8.5–15 m (Offshore Humps)';
         keyDriverNote = `Cold water (~${limno.estSurfTemp}°C) packs perch onto offshore humps, lifting slightly onto ledges at twilight.`;
       } else if (light.lowLightScore >= 0.65) {
@@ -773,11 +820,17 @@
         keyDriverNote = `${light.label}: perch pull off the weed wall onto 7–11m offshore humps & steep shelf breaks.`;
       }
     } else if (speciesId === 'zander') {
-      const zMid = limno.regime === 'winter'
-        ? (light.lowLightScore >= 0.65 ? '7–12 m' : '11–17 m')
-        : (light.lowLightScore >= 0.65 ? '4.5–10 m' : '9–15 m');
-      targetDepthLabel = `${zMid} (Clean Hard Bottom)`;
-      keyDriverNote = `Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.`;
+      if (isAlgeti) {
+        const zMid = light.lowLightScore >= 0.65 ? '5–12 m' : '11–20 m';
+        targetDepthLabel = `${zMid} (Canyon Channel / Inflow)`;
+        keyDriverNote = `Algeti deep canyon telemetry: zander roam stained western gravel flats & creek points at dusk/night, holding 11–20m along east gorge walls in bright sun.`;
+      } else {
+        const zMid = limno.regime === 'winter'
+          ? (light.lowLightScore >= 0.65 ? '7–12 m' : '11–17 m')
+          : (light.lowLightScore >= 0.65 ? '4.5–10 m' : '9–15 m');
+        targetDepthLabel = `${zMid} (Clean Hard Bottom)`;
+        keyDriverNote = `Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.`;
+      }
     }
 
     // Smooth with Gaussian blur to create organic variable-opacity density clouds
@@ -840,33 +893,37 @@
 
       let nx = -dy / len;
       let ny = dx / len;
-      // Ensure normal points strictly INTO the lake (direction angler casts from shore)
-      if (!bath.sampleAtMeters(mx + nx * 24, my + ny * 24)) {
-        if (bath.sampleAtMeters(mx - nx * 24, my - ny * 24)) {
+      // Evaluate castable water scaled cleanly to lake size (18-52m on tiny lakes, 40-90m on large reservoirs)
+      const castDists = (bath.lakeSpanM && bath.lakeSpanM < 650)
+        ? [16, 30, 48]
+        : (bath.lakeSpanM && bath.lakeSpanM < 1500)
+          ? [24, 45, 70]
+          : [40, 65, 90];
+      const probeNearM = Math.max(8, Math.round(castDists[0] * 0.6));
+      if (!bath.sampleAtMeters(mx + nx * probeNearM, my + ny * probeNearM)) {
+        if (bath.sampleAtMeters(mx - nx * probeNearM, my - ny * probeNearM)) {
           nx = -nx;
           ny = -ny;
         }
       }
 
-      // Dot product > 0 means wind pushes FROM behind angler's back INTO the lake (sheltered!)
       const backWindDot = wx * nx + wy * ny;
-      // Topographic mountain/hill ridge shelter upwind (0 = flat open plain, 1 = steep mountain lee)
       const topo = bath.upwindRidgeShelter ? bath.upwindRidgeShelter(mx, my, ux, uy) : { shelter: 0, peakDh: 0 };
       const ridgeShelter = topo.shelter || 0;
 
-      // Evaluate castable water (35-85m straight out from shore)
-      const s40 = bath.sampleAtMeters(mx + nx * 40, my + ny * 40);
-      const s65 = bath.sampleAtMeters(mx + nx * 65, my + ny * 65);
-      const s90 = bath.sampleAtMeters(mx + nx * 90, my + ny * 90);
+      const s1 = bath.sampleAtMeters(mx + nx * castDists[0], my + ny * castDists[0]);
+      const s2 = bath.sampleAtMeters(mx + nx * castDists[1], my + ny * castDists[1]);
+      const s3 = bath.sampleAtMeters(mx + nx * castDists[2], my + ny * castDists[2]);
       let castFish = 0;
       let castDepth = 0;
-      for (const s of [s40, s65, s90]) {
+      for (const s of [s1, s2, s3]) {
         if (s) {
           castFish = Math.max(castFish, cloudField[s.idx] || 0);
           castDepth = Math.max(castDepth, s.depth || 0);
         }
       }
-      const shoreQuality = 0.65 * castFish + 0.35 * clamp01(castDepth / 8.0);
+      const depthNorm = Math.min(8.0, bath.maxDepthCap || 8.0);
+      const shoreQuality = 0.65 * castFish + 0.35 * clamp01(castDepth / depthNorm);
 
       // Actual open-water upwind fetch & SMB incoming wave height at castable nearshore zone
       const shoreFetchM = bath.computeWaterFetchAt ? bath.computeWaterFetchAt(mx + nx * 35, my + ny * 35, ux, uy) : 100;
@@ -984,10 +1041,12 @@
 
     candidates.sort((a, b) => b.score - a.score);
 
-    // Non-maximum suppression: keep top 4 distinct cloud zones separated by >= 750 m
+    // Non-maximum suppression scaled to lake dimensions
+    const minPeakSep = Math.max(68, Math.min(780, Math.round((bath.lakeSpanM || 6000) * 0.14)));
+    const lmSnapDist = Math.max(95, Math.min(750, Math.round((bath.lakeSpanM || 6000) * 0.16)));
     const chosen = [];
     for (const cand of candidates) {
-      if (chosen.every((p) => Math.hypot(p.mx - cand.mx, p.my - cand.my) >= 780)) {
+      if (chosen.every((p) => Math.hypot(p.mx - cand.mx, p.my - cand.my) >= minPeakSep)) {
         chosen.push(cand);
         if (chosen.length >= 4) break;
       }
@@ -995,7 +1054,7 @@
 
     return chosen.map((p, rankIdx) => {
       const [lon, lat] = bath.toLonLat(p.mx, p.my);
-      // Compute cloud patch statistics within 260m around peak
+      // Compute cloud patch statistics within 6-cell kernel around peak
       let sumD = 0, minD = 99, maxD = 0, sumSd = 0, sumW = 0, sumInf = 0, sumHb = 0, sumWe = 0, sumTurb = 0, cnt = 0;
       for (let dr = -6; dr <= 6; dr++) {
         for (let dc = -6; dc <= 6; dc++) {
@@ -1035,9 +1094,10 @@
         }
       }
 
-      const areaName = bestLmDist < 750
-        ? nearestLm.shortName
-        : (p.my > 800 ? 'North Basin Shelf' : p.my < -1100 ? 'Samgori Basin Drop' : 'Central Reservoir Edge');
+      const fallbackZone = bath.lakeId === 'tbilisi_sea'
+        ? (p.my > 800 ? 'North Basin Shelf' : p.my < -1100 ? 'Samgori Basin Drop' : 'Central Reservoir Edge')
+        : `${(bath.lakeConfig && bath.lakeConfig.shortName) || 'Lake'} Sector ${rankIdx + 1}`;
+      const areaName = bestLmDist < lmSnapDist && nearestLm ? nearestLm.shortName : fallbackZone;
 
       const windTag = avgWindw > 0.25 && limno.liveWindSpeed >= 8
         ? `Windward (${limno.liveWindCardinal} ${limno.liveWindSpeed} km/h push)`
@@ -1163,7 +1223,11 @@
       let zScore = 0;
 
       if (speciesId === 'large_pike') {
-        if (limno.regime === 'summer_stratified') {
+        if (bath.ecoType === 'shallow_vegetated') {
+          const targetZ = Math.min(bottomDepth, light.isTwilight ? 2.2 : 3.0);
+          const zPref = gauss(zVal, targetZ, 0.9);
+          zScore = doScore * (zPref * 0.58 + 0.24 * nearBottom + 0.25 * nearWeedEdge);
+        } else if (limno.regime === 'summer_stratified') {
           const tPref = gauss(col.temp, 17.8, 2.2);
           const thermAlign = localThermocline ? gauss(zVal, localThermocline, 2.8) : 0.6;
           const twilightRaise = light.isTwilight ? gauss(zVal, Math.min(bottomDepth, 7.0), 2.5) * 0.45 : 0;
@@ -1179,7 +1243,11 @@
           zScore = doScore * coldAvoid * (deepPref * 0.58 + nearBottom * 0.42);
         }
       } else if (speciesId === 'small_pike') {
-        if (limno.regime === 'summer_stratified') {
+        if (bath.ecoType === 'shallow_vegetated') {
+          const targetZ = Math.min(bottomDepth, light.isTwilight ? 1.4 : 1.9);
+          const zPref = gauss(zVal, targetZ, 0.8);
+          zScore = doScore * (zPref * 0.55 + nearWeedEdge * 0.25 + nearBottom * 0.20);
+        } else if (limno.regime === 'summer_stratified') {
           const tPref = gauss(col.temp, 19.0, 2.8);
           const targetZ = light.isTwilight ? 6.0 : light.isNight ? 9.5 : 8.4;
           const depthPref = gauss(zVal, Math.min(bottomDepth, targetZ), 2.8);
@@ -1194,7 +1262,11 @@
           zScore = doScore * (depthPref * 0.55 + nearBottom * 0.45);
         }
       } else if (speciesId === 'perch') {
-        if (limno.regime === 'winter') {
+        if (bath.ecoType === 'shallow_vegetated') {
+          const targetZ = Math.min(bottomDepth, light.isTwilight ? 1.8 : 2.9);
+          const depthPref = gauss(zVal, targetZ, 0.85);
+          zScore = doScore * (depthPref * 0.56 + nearBottom * 0.44);
+        } else if (limno.regime === 'winter') {
           const targetZ = light.isTwilight ? 7.2 : light.isNight ? 12.2 : 11.2;
           const depthPref = gauss(zVal, Math.min(bottomDepth, targetZ), 2.9);
           zScore = doScore * (depthPref * 0.52 + nearBottom * 0.48);
@@ -1229,12 +1301,12 @@
     const recMaxZ = depthSlices.length ? depthSlices[bEnd].z : bottomDepth;
 
     let positioning = 'Mid-Water / Drop-Off Transition';
-    if (recMaxZ >= bottomDepth - 1.5) {
-      positioning = 'Bottom-Oriented (Hugging Contour / Drop)';
+    if (recMaxZ >= bottomDepth - (bath.ecoType === 'shallow_vegetated' ? 0.5 : 1.5)) {
+      positioning = bath.ecoType === 'shallow_vegetated' ? 'Near-Bottom / Macrophyte Edge' : 'Bottom-Oriented (Hugging Contour / Drop)';
     } else if (localThermocline !== null && bestSlice && Math.abs(bestSlice.z - localThermocline) <= 2.3) {
       positioning = `Suspended Along Local Thermocline (~${localThermocline}m)`;
     } else if (weedDensity > 0.35 || weedEdgeScore > 0.5) {
-      positioning = '15–50m Weed Edge Ambush Band';
+      positioning = bath.ecoType === 'shallow_vegetated' ? 'Reedbed / Macrophyte Ambush Ecotone' : '15–50m Weed Edge Ambush Band';
     }
 
     // Wind & cold current narrative
@@ -1269,9 +1341,12 @@
         nearestLm = lm;
       }
     }
-    const spotLabel = bestLmDist < 700
+    const lakeName = (bath.lakeConfig && bath.lakeConfig.shortName) || 'Reservoir';
+    const spotLabel = bestLmDist < Math.max(110, (bath.lakeSpanM || 2000) * 0.14) && nearestLm
       ? `Near ${nearestLm.shortName}`
-      : (sample.basinFactor > 0.65 ? 'NW Great Basin' : sample.basinFactor < 0.25 ? 'SE Samgori Basin' : 'Central Reservoir');
+      : (bath.lakeId === 'tbilisi_sea'
+          ? (sample.basinFactor > 0.65 ? 'NW Great Basin' : sample.basinFactor < 0.25 ? 'SE Samgori Basin' : 'Central Reservoir')
+          : `${lakeName} Open Basin`);
 
     const [lon, lat] = bath.toLonLat(mx, my);
     const surfCol = getSpotColumnAt(0.5);
@@ -1324,7 +1399,7 @@
     };
   }
 
-  function findNextGoodWindow(weatherData, startIdx, speciesId, overrides = {}, fieldLogs = []) {
+  function findNextGoodWindow(weatherData, startIdx, speciesId, overrides = {}, fieldLogs = [], lakeConfig = {}) {
     if (!weatherData || !weatherData.hourly || !weatherData.hourly.time) return null;
     const h = weatherData.hourly;
     const maxIdx = Math.min(h.time.length - 1, startIdx + 60);
@@ -1334,7 +1409,7 @@
     for (let idx = startIdx + 1; idx <= maxIdx; idx++) {
       const ov = { ...overrides };
       delete ov.timeMinutes; // Use exact forecast clock hour
-      const fLimno = window.TbilisiWeather.computeLimnologyModel(weatherData, idx, ov);
+      const fLimno = window.TbilisiWeather.computeLimnologyModel(weatherData, idx, ov, lakeConfig);
       const fLight = getLightContext(fLimno, overrides.lightOverride);
       const fAct = computeActivityAndSpawning(fLimno, speciesId, fLight, fieldLogs);
       samples.push({
@@ -1401,7 +1476,7 @@
     };
   }
 
-  function findFiveDayWindows(weatherData, baseIdx, speciesId, overrides = {}, fieldLogs = []) {
+  function findFiveDayWindows(weatherData, baseIdx, speciesId, overrides = {}, fieldLogs = [], lakeConfig = {}) {
     if (!weatherData || !weatherData.hourly || !weatherData.hourly.time) return [];
     const h = weatherData.hourly;
     const refIdx = Math.max(24, Math.min(h.time.length - 1, baseIdx ?? weatherData.currentIndex ?? 0));
@@ -1420,7 +1495,7 @@
       }
       const ov = { ...overrides };
       delete ov.timeMinutes;
-      const fLimno = window.TbilisiWeather.computeLimnologyModel(weatherData, idx, ov);
+      const fLimno = window.TbilisiWeather.computeLimnologyModel(weatherData, idx, ov, lakeConfig);
       const fLight = getLightContext(fLimno, overrides.lightOverride);
       const fAct = computeActivityAndSpawning(fLimno, speciesId, fLight, fieldLogs);
       byDay.get(dayStr).push({

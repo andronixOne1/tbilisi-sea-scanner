@@ -1,13 +1,18 @@
 // Main application controller for Tbilisi Sea Scanner
 (function () {
-  const bath = window.TbilisiBathymetry.createBathymetryGrid(window.TBILISI_DATA);
+  const DEFAULT_LAKE_ID = 'tbilisi_sea';
+  const getLakeCfg = (id) => (window.LAKE_REGISTRY && window.LAKE_REGISTRY[id]) || window.TBILISI_DATA;
+  let bath = window.TbilisiBathymetry.createBathymetryGrid(getLakeCfg(DEFAULT_LAKE_ID));
   const canvas = document.getElementById('chartCanvas');
   const mapStage = document.getElementById('mapStage');
   const renderer = window.TbilisiRenderer.createMapRenderer(canvas, bath);
 
   const state = {
+    lakeId: DEFAULT_LAKE_ID,
+    lakeConfig: getLakeCfg(DEFAULT_LAKE_ID),
     speciesId: 'large_pike',
     weatherData: window.TbilisiWeather.generateFallbackWeather(new Date()),
+    weatherCache: {},
     timeOffsetHours: 0,
     todMinutes: null, // null = current live local time; 0..1425 when sliding Time of Day
     twoFingerNav: true, // Google Maps style: 2 fingers pan & pinch-zoom on mobile while 1 finger scrolls page
@@ -20,6 +25,7 @@
     },
     limno: null,
     sentinel2: null,
+    sentinel2Cache: {},
     cloudResult: null,
     selectedAreaRank: null,
     hoverSample: null,
@@ -73,6 +79,10 @@
     return `${hh}:${mm}`;
   }
 
+  function getActiveLakeLogs() {
+    return state.fieldLogs.filter((l) => (l.lakeId || 'tbilisi_sea') === state.lakeId);
+  }
+
   function recomputeModel() {
     const baseIdx = state.weatherData.currentIndex ?? (state.weatherData.hourly.time.length - 48);
     let todHourShift = 0;
@@ -90,11 +100,13 @@
     if (state.overrides.seasonHint !== null) ov.seasonHint = state.overrides.seasonHint;
     ov.timeMinutes = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
 
+    const lakeLogs = getActiveLakeLogs();
+
     // Anchor water surface temperature using most recent field log temperature (<= 14 days old)
-    if (Array.isArray(state.fieldLogs) && state.fieldLogs.length > 0 && state.overrides.forcedSurfTemp === null) {
+    if (lakeLogs.length > 0 && state.overrides.forcedSurfTemp === null) {
       const nowMs = Date.now();
       let bestAnchor = null;
-      for (const lg of state.fieldLogs) {
+      for (const lg of lakeLogs) {
         if (typeof lg.waterTemp === 'number' && Number.isFinite(lg.waterTemp) && lg.date) {
           const ageDays = Math.max(0, (nowMs - new Date(lg.date).getTime()) / 86400000);
           if (ageDays <= 14 && (!bestAnchor || ageDays < bestAnchor.ageDays)) {
@@ -105,21 +117,22 @@
       if (bestAnchor) ov.waterTempAnchor = bestAnchor;
     }
 
-    state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov);
+    state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov, state.lakeConfig);
     state.cloudResult = window.TbilisiEcology.evaluateSpeciesCloudField(
       bath,
       state.limno,
       state.speciesId,
-      { lightOverride: state.overrides.lightOverride, fieldLogs: state.fieldLogs, sentinel2: state.sentinel2 }
+      { lightOverride: state.overrides.lightOverride, fieldLogs: lakeLogs, sentinel2: state.sentinel2 }
     );
     state.nextWindow = window.TbilisiEcology.findNextGoodWindow(
       state.weatherData,
       targetIdx,
       state.speciesId,
       ov,
-      state.fieldLogs
+      lakeLogs,
+      state.lakeConfig
     );
-    const cacheKey = `${state.weatherData.fetchedAt}|${state.speciesId}|${state.overrides.windSpeed}|${state.overrides.windDir}|${state.overrides.forcedSurfTemp}|${state.overrides.seasonHint}|${state.overrides.lightOverride}|${state.fieldLogs.length}`;
+    const cacheKey = `${state.lakeId}|${state.weatherData.fetchedAt}|${state.speciesId}|${state.overrides.windSpeed}|${state.overrides.windDir}|${state.overrides.forcedSurfTemp}|${state.overrides.seasonHint}|${state.overrides.lightOverride}|${lakeLogs.length}`;
     if (state.fiveDayCacheKey !== cacheKey) {
       state.fiveDayCacheKey = cacheKey;
       state.fiveDayWindows = window.TbilisiEcology.findFiveDayWindows(
@@ -127,7 +140,8 @@
         baseIdx,
         state.speciesId,
         { ...ov, lightOverride: state.overrides.lightOverride },
-        state.fieldLogs
+        lakeLogs,
+        state.lakeConfig
       );
     }
     if (state.clickedCoords) {
@@ -286,7 +300,7 @@
       nwBtnEl.style.display = 'none';
     }
     renderFiveDayCalendar();
-    document.getElementById('logCountBadge').textContent = String(state.fieldLogs.length);
+    document.getElementById('logCountBadge').textContent = String(getActiveLakeLogs().length);
 
     // Time-of-Day Big Slider Dock sync
     const activeMins = state.todMinutes !== null ? state.todMinutes : getCurrentLocalMinutes();
@@ -329,7 +343,7 @@
       hydroStrip.innerHTML = `
         <div class="station-chip hydro-chip ${(limno.inflowSurge || 0) >= 0.3 ? 'surge' : ''}">
           <strong>Inflows (GloFAS)</strong>
-          Aragvi ${limno.aragviM3s ?? '--'} · Iori ${limno.ioriM3s ?? '--'} m³/s${surgePct >= 25 ? ' · Surge' : ''}
+          ${limno.riverAName || 'Inflow'} ${limno.aragviM3s ?? '--'} · ${limno.riverBName || 'Trib'} ${limno.ioriM3s ?? '--'} m³/s${surgePct >= 25 ? ' · Surge' : ''}
         </div>
         <div class="station-chip hydro-chip">
           <strong>Rain &amp; Runoff</strong>
@@ -402,13 +416,17 @@
   }
 
   async function syncLiveWeather() {
+    const reqLakeId = state.lakeId;
+    const lakeCfg = state.lakeConfig;
     const pill = document.getElementById('weatherStatusPill');
     const txt = document.getElementById('weatherStatusText');
     pill.classList.remove('offline');
-    txt.textContent = 'Syncing Open-Meteo...';
+    txt.textContent = `Syncing ${lakeCfg.shortName}...`;
 
     try {
-      const liveData = await window.TbilisiWeather.fetchLiveWeather();
+      const liveData = await window.TbilisiWeather.fetchLiveWeather(lakeCfg);
+      state.weatherCache[reqLakeId] = liveData;
+      if (state.lakeId !== reqLakeId) return;
       state.weatherData = liveData;
       pill.classList.remove('offline');
       const hhmm = liveData.current?.time?.slice(11, 16) || 'Live';
@@ -416,6 +434,7 @@
       recomputeModel();
     } catch (err) {
       console.warn('Weather sync fallback:', err);
+      if (state.lakeId !== reqLakeId) return;
       pill.classList.add('offline');
       txt.textContent = 'Offline Climatology';
       recomputeModel();
@@ -423,16 +442,116 @@
   }
 
   async function syncSentinel2() {
+    const reqLakeId = state.lakeId;
+    const lakeCfg = state.lakeConfig;
     try {
-      const sat = await window.TbilisiWeather.fetchLatestSentinel2(window.TBILISI_DATA.bounds);
+      const sat = await window.TbilisiWeather.fetchLatestSentinel2(lakeCfg.bounds, reqLakeId);
       if (sat) {
-        state.sentinel2 = sat;
-        recomputeModel();
+        state.sentinel2Cache[reqLakeId] = sat;
+        if (state.lakeId === reqLakeId) {
+          state.sentinel2 = sat;
+          recomputeModel();
+        }
       }
     } catch (err) {
       console.warn('Sentinel-2 clarity sync skipped:', err);
     }
   }
+
+  function applyLakeMetadataUI() {
+    const cfg = state.lakeConfig;
+    const allowed = cfg.speciesAllowed || ['large_pike', 'small_pike', 'perch', 'zander'];
+    if (!allowed.includes(state.speciesId)) {
+      state.speciesId = allowed[0];
+    }
+
+    const markMap = { tbilisi_sea: 'TS', lisi_lake: 'LS', turtle_lake: 'TL', algeti_reservoir: 'AG' };
+    document.getElementById('brandMark').textContent = markMap[cfg.id] || 'TS';
+    document.getElementById('brandTitle').textContent = `${cfg.name} Scanner · Habitat & Bathymetry Mapper`;
+    document.getElementById('brandSub').textContent = cfg.subtitle;
+
+    const vegText = cfg.id === 'lisi_lake' ? 'Reedbed & Weed Belt'
+      : cfg.id === 'turtle_lake' ? 'Shallows & Reed Cover'
+      : cfg.id === 'algeti_reservoir' ? 'Shallow Inflow Shelves'
+      : '15–50m Weed Edge';
+    document.getElementById('legendWeedLabel').textContent = vegText;
+    document.getElementById('chkWeedsLabel').textContent = cfg.id === 'lisi_lake' ? 'OSM Reedbeds & Weeds' : vegText;
+    document.getElementById('legendDepthLabel').textContent = `0–${Math.round(cfg.maxDepthCap || 45)}m`;
+
+    document.querySelectorAll('#speciesTabs .species-btn').forEach((btn) => {
+      const sp = btn.dataset.species;
+      const isOk = allowed.includes(sp);
+      btn.style.display = isOk ? 'flex' : 'none';
+      btn.classList.toggle('active', sp === state.speciesId);
+    });
+
+    document.querySelectorAll('#lakeTabs .lake-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lake === cfg.id);
+    });
+
+    const emptyEl = document.getElementById('clickedSpotBody');
+    if (emptyEl && !state.clickedSpot) {
+      emptyEl.textContent = `Click anywhere on ${cfg.shortName} to analyze local bottom depth, wind fetch, shore distance, and exact fish depth band.`;
+    }
+  }
+
+  function switchLake(newLakeId) {
+    if (!newLakeId || newLakeId === state.lakeId) return;
+    const cfg = getLakeCfg(newLakeId);
+    if (!cfg) return;
+
+    state.lakeId = newLakeId;
+    state.lakeConfig = cfg;
+    state.clickedCoords = null;
+    state.clickedSpot = null;
+    state.hoverSample = null;
+    state.selectedAreaRank = null;
+    state.fiveDayCacheKey = '';
+
+    bath = window.TbilisiBathymetry.createBathymetryGrid(cfg);
+    // Load any per-lake uploaded custom sonar
+    try {
+      const key = newLakeId === 'tbilisi_sea' ? 'tbilisi_custom_sonar_v1' : `tbilisi_custom_sonar_${newLakeId}_v1`;
+      const saved = localStorage.getItem(key);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          bath.blendSonarPoints(parsed);
+          document.getElementById('sonarMergeStatus').textContent = `Unified Map + ${parsed.length} Sonar Pts`;
+          document.getElementById('btnClearSonar').style.display = 'inline-block';
+        }
+      } else {
+        document.getElementById('sonarMergeStatus').textContent = newLakeId === 'algeti_reservoir'
+          ? 'Fish Deeper Canyon Overlay'
+          : newLakeId === 'turtle_lake'
+            ? 'Calibrated 0–3.6m (Deeper Filtered)'
+            : newLakeId === 'lisi_lake'
+              ? 'OSM Reedbeds + 0–4m Basin'
+              : 'C-MAP Genesis + Fish Deeper Unified';
+        document.getElementById('btnClearSonar').style.display = 'none';
+      }
+    } catch (_) {}
+
+    renderer.setBathymetry(bath);
+    applyLakeMetadataUI();
+
+    state.sentinel2 = state.sentinel2Cache[newLakeId] || null;
+    if (state.weatherCache[newLakeId]) {
+      state.weatherData = state.weatherCache[newLakeId];
+      recomputeModel();
+    } else {
+      state.weatherData = window.TbilisiWeather.generateFallbackWeather(new Date());
+      recomputeModel();
+      syncLiveWeather();
+    }
+    if (!state.sentinel2) syncSentinel2();
+  }
+
+  document.querySelectorAll('#lakeTabs .lake-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchLake(btn.dataset.lake);
+    });
+  });
 
   // Species tabs
   document.querySelectorAll('#speciesTabs .species-btn').forEach((btn) => {
@@ -853,22 +972,33 @@
     return pts;
   }
 
+  function getSonarStorageKey() {
+    return state.lakeId === 'tbilisi_sea' ? SONAR_STORAGE_KEY : `tbilisi_custom_sonar_${state.lakeId}_v1`;
+  }
+
   function applyUnifiedSonarPoints(pts, persist = true) {
     const blended = bath.blendSonarPoints(pts);
     renderer.refreshBathymetry();
     const statusEl = document.getElementById('sonarMergeStatus');
     const clearEl = document.getElementById('btnClearSonar');
+    const storeKey = getSonarStorageKey();
     if (blended > 0) {
       statusEl.textContent = `Unified Map + ${blended} Sonar Pts`;
       clearEl.style.display = 'inline-block';
       if (persist) {
-        try { localStorage.setItem(SONAR_STORAGE_KEY, JSON.stringify(pts.slice(0, 4000))); } catch (_) {}
+        try { localStorage.setItem(storeKey, JSON.stringify(pts.slice(0, 4000))); } catch (_) {}
       }
     } else {
-      statusEl.textContent = 'C-MAP Genesis + Fish Deeper Unified';
+      statusEl.textContent = state.lakeId === 'algeti_reservoir'
+        ? 'Fish Deeper Canyon Overlay'
+        : state.lakeId === 'turtle_lake'
+          ? 'Calibrated 0–3.6m (Deeper Filtered)'
+          : state.lakeId === 'lisi_lake'
+            ? 'OSM Reedbeds + 0–4m Basin'
+            : 'C-MAP Genesis + Fish Deeper Unified';
       clearEl.style.display = 'none';
       if (persist) {
-        try { localStorage.removeItem(SONAR_STORAGE_KEY); } catch (_) {}
+        try { localStorage.removeItem(storeKey); } catch (_) {}
       }
     }
     recomputeModel();
@@ -1013,10 +1143,11 @@
     }
     listEl.innerHTML = state.fieldLogs.slice().reverse().map((lg) => {
       const spName = window.TbilisiEcology.SPECIES_META[lg.speciesId]?.name || lg.speciesId;
+      const lkName = getLakeCfg(lg.lakeId || 'tbilisi_sea').shortName;
       return `
         <div class="log-item">
           <div class="log-item-main">
-            <strong>${spName} · Activity ${lg.activityLevel}/5</strong> (${lg.date})
+            <strong>[${lkName}] ${spName} · Activity ${lg.activityLevel}/5</strong> (${lg.date})
             <div class="log-item-meta">${Number(lg.lat).toFixed(4)}°N, ${Number(lg.lon).toFixed(4)}°E · ${lg.startHour}:00–${lg.endHour}:00 · ${CLARITY_LABELS[lg.clarityLevel] || lg.clarityLevel}</div>
             <div style="color:#94a3b8">${lg.waterCondition}${lg.waterTemp ? ` · ${lg.waterTemp}°C` : ''}${lg.notes ? ` — ${lg.notes}` : ''}</div>
           </div>
@@ -1046,7 +1177,9 @@
       document.getElementById('logLon').value = state.clickedSpot.lon.toFixed(5);
       document.getElementById('logSpotHint').textContent = `Auto-filled from ${state.clickedSpot.spotLabel}`;
     } else {
-      document.getElementById('logSpotHint').textContent = 'Tip: Click the lake first to auto-fill exact GPS';
+      document.getElementById('logLat').value = state.lakeConfig.center.lat.toFixed(5);
+      document.getElementById('logLon').value = state.lakeConfig.center.lon.toFixed(5);
+      document.getElementById('logSpotHint').textContent = `Tip: Click ${state.lakeConfig.shortName} first to auto-fill exact GPS`;
     }
     renderSavedLogsList();
     expModal.classList.add('open');
@@ -1078,6 +1211,7 @@
     e.preventDefault();
     const entry = {
       id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      lakeId: state.lakeId,
       date: document.getElementById('logDate').value,
       speciesId: document.getElementById('logSpecies').value,
       lat: parseFloat(document.getElementById('logLat').value),
@@ -1117,7 +1251,7 @@
       limno: state.limno,
       hoverSample: state.hoverSample,
       clickedSpot: state.clickedSpot,
-      fieldLogs: state.fieldLogs,
+      fieldLogs: getActiveLakeLogs(),
       selectedAreaRank: state.selectedAreaRank,
       baseMapMode: state.baseMapMode,
       animPhase: state.animPhase
@@ -1134,6 +1268,7 @@
   resizeCanvas();
   renderer.fitToCanvas();
   loadFieldLogs();
+  applyLakeMetadataUI();
   try {
     const saved = localStorage.getItem(SONAR_STORAGE_KEY);
     if (saved) {

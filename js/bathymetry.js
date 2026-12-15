@@ -4,6 +4,9 @@
 
   function createBathymetryGrid(data) {
     const { center, bounds, shoreline, landmarks } = data;
+    const lakeId = data.id || 'tbilisi_sea';
+    const ecoType = data.ecoType || 'deep_reservoir';
+    const maxDepthCap = data.maxDepthCap || 45.0;
     const mPerLat = 111070;
     const mPerLon = 111320 * Math.cos(center.lat * DEG_TO_RAD);
 
@@ -24,9 +27,10 @@
     const polyM = shoreline.map(([lon, lat]) => toMeters(lon, lat));
     const [minX, minY] = toMeters(bounds.minLon, bounds.minLat);
     const [maxX, maxY] = toMeters(bounds.maxLon, bounds.maxLat);
+    const lakeSpanM = Math.max(maxX - minX, maxY - minY);
 
-    // Pad bounding box slightly for clean canvas framing
-    const padM = 280;
+    // Pad bounding box proportionally to lake span for crisp canvas framing & grid resolution
+    const padM = lakeId === 'tbilisi_sea' ? 280 : Math.max(42, Math.min(260, Math.round(lakeSpanM * 0.08)));
     const x0 = minX - padM;
     const y0 = minY - padM;
     const x1 = maxX + padM;
@@ -37,23 +41,51 @@
     const cellW = (x1 - x0) / cols;
     const cellH = (y1 - y0) / rows;
 
-    const landmarkM = landmarks.map((lm) => {
+    const landmarkM = (landmarks || []).map((lm) => {
       const [lx, ly] = toMeters(lm.lon, lm.lat);
       return { ...lm, x: lx, y: ly };
     });
 
-    // Point-in-polygon test
-    function pointInPoly(px, py) {
-      let inside = false;
-      const n = polyM.length;
+    const reedPolygonsM = (data.reedPolygons || []).map((ring) => ring.map(([lon, lat]) => toMeters(lon, lat)));
+    const piersM = (data.piers || []).map((line) => line.map(([lon, lat]) => toMeters(lon, lat)));
+
+    // Point-in-polygon helper (works for shoreline & reed polygons)
+    function pointInPolyXY(polyArr, px, py) {
+      let isIn = false;
+      const n = polyArr.length;
       for (let i = 0, j = n - 1; i < n; j = i++) {
-        const xi = polyM[i][0], yi = polyM[i][1];
-        const xj = polyM[j][0], yj = polyM[j][1];
+        const xi = polyArr[i][0], yi = polyArr[i][1];
+        const xj = polyArr[j][0], yj = polyArr[j][1];
         const intersect = ((yi > py) !== (yj > py)) &&
           (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-12) + xi);
-        if (intersect) inside = !inside;
+        if (intersect) isIn = !isIn;
       }
-      return inside;
+      return isIn;
+    }
+
+    function pointInPoly(px, py) {
+      return pointInPolyXY(polyM, px, py);
+    }
+
+    // Distance from point to polygon boundary / polyline
+    function distToPath(pts, px, py, closed = true) {
+      let bestSq = Infinity;
+      const n = pts.length;
+      const limit = closed ? n : n - 1;
+      for (let i = 0; i < limit; i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % n];
+        const abx = b[0] - a[0], aby = b[1] - a[1];
+        const lenSq = abx * abx + aby * aby;
+        let t = lenSq > 0 ? ((px - a[0]) * abx + (py - a[1]) * aby) / lenSq : 0;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const dx = px - (a[0] + t * abx);
+        const dy = py - (a[1] + t * aby);
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestSq) bestSq = dSq;
+      }
+      return Math.sqrt(bestSq);
     }
 
     // Distance & inward normal from nearest shoreline segment
@@ -101,6 +133,18 @@
     const basinFactor = new Float32Array(total); // 0 = SE Samgori, 1 = NW Great Basin
     const baseTurbidity = new Float32Array(total); // 0 = crystal clear, 1 = persistent sandy foggy water
     const sandyFloor = new Float32Array(total); // 1 = sandy/silty floor (upper half of smaller sea)
+    const reedDensity = new Float32Array(total); // 0..1 emergent reedbed density (Lisi / Turtle shallow lakes)
+
+    const isTbilisiSea = lakeId === 'tbilisi_sea';
+    const isLisi = lakeId === 'lisi_lake';
+    const isTurtle = lakeId === 'turtle_lake';
+    const isAlgeti = lakeId === 'algeti_reservoir';
+    const sonarM = (!isTbilisiSea && Array.isArray(data.sonarPoints))
+      ? data.sonarPoints.map(([lon, lat, d]) => {
+          const [sx, sy] = toMeters(lon, lat);
+          return { x: sx, y: sy, d: Math.min(maxDepthCap, d) };
+        })
+      : [];
 
     for (let r = 0; r < rows; r++) {
       // Row 0 = north (max Y), Row rows-1 = south (min Y) for canvas Y-down consistency
@@ -121,101 +165,181 @@
         shoreNx[idx] = sh.nx;
         shoreNy[idx] = sh.ny;
 
-        // Basin longitudinal axis (-1 SE to +1 NW)
-        // NW end ~ (-3400, +2800), SE end ~ (+3100, -3000)
-        const axisNW = Math.max(0, Math.min(1, ((-px * 0.72 + py * 0.69) + 3800) / 7600));
-        basinFactor[idx] = axisNW;
-
-        // Asymmetric cross-shore slope: southern/SW banks are steeper rocky bluffs
-        // Check if cell is closer to south/SW side (shoreNy > 0 means shore is south of point)
-        const southBluffBias = Math.max(0, sh.ny * 0.75 - sh.nx * 0.45);
-        const northShelfBias = Math.max(0, -sh.ny * 0.65 + sh.nx * 0.35);
-
-        const [, cellLatInit] = toLonLat(px, py);
-        const isSmallSea = cellLatInit <= 41.7262 && px > 1800;
-        const slopeMult = 1.0 + southBluffBias * 0.85 - northShelfBias * 0.32;
-        const maxBasinCap = isSmallSea ? 6.8 : (18.5 + axisNW * 19.0); // Small SE sea 1.3-7.3m (Deeper); NW ~34m
-
-        // Smooth asymptotic depth curve from shore distance
-        let baseDepth = maxBasinCap * (1 - Math.exp(-(dShore * slopeMult) / (310 - axisNW * 45)));
-        if (dShore < 45) {
-          // Rapid littoral shelf drop from 0.5m at bank to 2.5-5m
-          baseDepth = Math.max(0.6, (dShore / 45) * (2.6 + southBluffBias * 2.2));
-        }
-
-        // Apply bathymetric landmarks (deep trench, offshore humps, inflows)
-        let modDepth = baseDepth;
+        // Landmarks (inflows, bluffs, piers, bowls)
+        let lmDepthMod = 0;
         let infScore = 0;
         let nwCool = 0;
-        let hard = 0.25 + southBluffBias * 0.55;
-
+        let hard = 0.25;
         for (const lm of landmarkM) {
           const dlm = Math.hypot(px - lm.x, py - lm.y);
           if (dlm < lm.radiusM * 1.6) {
             const w = Math.exp(-0.5 * Math.pow(dlm / (lm.radiusM * 0.65), 2));
-            if (lm.depthBonus) {
-              modDepth += lm.depthBonus * w;
-            }
+            if (lm.depthBonus) lmDepthMod += lm.depthBonus * w;
             if (lm.type === 'inflow') {
               infScore = Math.max(infScore, w);
-              if (lm.id === 'nw_inflow') nwCool = Math.max(nwCool, w);
+              if (lm.id === 'nw_inflow' || lm.id === 'alg_west_inflow') nwCool = Math.max(nwCool, w);
             }
             if (lm.type === 'hump' || lm.type === 'bluff' || lm.type === 'dam' || lm.type === 'narrows') {
               hard = Math.max(hard, 0.45 + 0.52 * w);
             }
           }
         }
-
-        // Subtle old submerged river channel meandering through the main Great Basin
-        const channelOffset = 180 * Math.sin(px * 0.0014 + py * 0.0011);
-        const riverLineDist = Math.abs((px * 0.68 + py * 0.73) - channelOffset);
-        const channelExtra = isSmallSea ? 0 : (2.8 * Math.exp(-Math.pow(riverLineDist / 260, 2)) * Math.min(1, dShore / 160));
-        modDepth += channelExtra;
-
-        // Deterministic micro-relief contours
-        const relief = (isSmallSea ? 0.3 : 0.7) * Math.sin(px * 0.0045) * Math.cos(py * 0.0042);
-        modDepth = Math.max(0.5, Math.min(isSmallSea ? 7.5 : 44.8, modDepth + relief));
-
-        depth[idx] = modDepth;
         inflowWeight[idx] = infScore;
         nwCoolingWeight[idx] = nwCool;
 
-        // 15-50m Perimeter Weed Belt (narrower/sparser on sheer rock bluffs & dam wall)
-        const rockSuppress = 1 - Math.min(0.65, southBluffBias * 0.45);
-        const innerRamp = Math.max(0, Math.min(1, (dShore - 12) / 8));
-        const outerDrop = Math.max(0, Math.min(1, (54 - dShore) / 10));
-        const wDens = Math.max(0, Math.min(1, innerRamp * outerDrop * rockSuppress));
-        weedDensity[idx] = wDens;
+        if (isTbilisiSea) {
+          // Basin longitudinal axis (-1 SE to +1 NW)
+          const axisNW = Math.max(0, Math.min(1, ((-px * 0.72 + py * 0.69) + 3800) / 7600));
+          basinFactor[idx] = axisNW;
 
-        // Critical 40-50m Outside Weed Edge corridor (peaks at 44-52m)
-        const edgeDist = Math.abs(dShore - 47);
-        weedEdgeScore[idx] = Math.exp(-0.5 * Math.pow(edgeDist / 9.5, 2)) * (0.55 + 0.45 * rockSuppress);
+          const southBluffBias = Math.max(0, sh.ny * 0.75 - sh.nx * 0.45);
+          const northShelfBias = Math.max(0, -sh.ny * 0.65 + sh.nx * 0.35);
 
-        // Clean hard bottom decreases inside dense weeds & on soft sandy silt
-        const [, cellLat] = toLonLat(px, py);
-        // Upper half of smaller SE sea (south of canal ~41.7258 down to ~41.7196): sandy floor + persistent foggy water
-        const inUpperSmallSea = cellLat <= 41.7262 && cellLat >= 41.7186 && px > 1800;
-        let sandy = 0;
-        if (inUpperSmallSea) {
-          // Peaks smoothly across 41.7200..41.7250, tapering into canal and lower Samgori
-          const upperBand = Math.max(0, Math.min(1, (cellLat - 41.7186) / 0.0018)) *
-                            Math.max(0, Math.min(1, (41.7264 - cellLat) / 0.0014));
-          sandy = upperBand * 0.92;
+          const [, cellLatInit] = toLonLat(px, py);
+          const isSmallSea = cellLatInit <= 41.7262 && px > 1800;
+          const slopeMult = 1.0 + southBluffBias * 0.85 - northShelfBias * 0.32;
+          const maxBasinCap = isSmallSea ? 6.8 : (18.5 + axisNW * 19.0);
+
+          let baseDepth = maxBasinCap * (1 - Math.exp(-(dShore * slopeMult) / (310 - axisNW * 45)));
+          if (dShore < 45) {
+            baseDepth = Math.max(0.6, (dShore / 45) * (2.6 + southBluffBias * 2.2));
+          }
+          hard = Math.max(hard, 0.25 + southBluffBias * 0.55);
+
+          let modDepth = baseDepth + lmDepthMod;
+          const channelOffset = 180 * Math.sin(px * 0.0014 + py * 0.0011);
+          const riverLineDist = Math.abs((px * 0.68 + py * 0.73) - channelOffset);
+          const channelExtra = isSmallSea ? 0 : (2.8 * Math.exp(-Math.pow(riverLineDist / 260, 2)) * Math.min(1, dShore / 160));
+          modDepth += channelExtra;
+
+          const relief = (isSmallSea ? 0.3 : 0.7) * Math.sin(px * 0.0045) * Math.cos(py * 0.0042);
+          depth[idx] = Math.max(0.5, Math.min(isSmallSea ? 7.5 : 44.8, modDepth + relief));
+
+          const rockSuppress = 1 - Math.min(0.65, southBluffBias * 0.45);
+          const innerRamp = Math.max(0, Math.min(1, (dShore - 12) / 8));
+          const outerDrop = Math.max(0, Math.min(1, (54 - dShore) / 10));
+          const wDens = Math.max(0, Math.min(1, innerRamp * outerDrop * rockSuppress));
+          weedDensity[idx] = wDens;
+
+          const edgeDist = Math.abs(dShore - 47);
+          weedEdgeScore[idx] = Math.exp(-0.5 * Math.pow(edgeDist / 9.5, 2)) * (0.55 + 0.45 * rockSuppress);
+
+          const [, cellLat] = toLonLat(px, py);
+          const inUpperSmallSea = cellLat <= 41.7262 && cellLat >= 41.7186 && px > 1800;
+          let sandy = 0;
+          if (inUpperSmallSea) {
+            const upperBand = Math.max(0, Math.min(1, (cellLat - 41.7186) / 0.0018)) *
+                              Math.max(0, Math.min(1, (41.7264 - cellLat) / 0.0014));
+            sandy = upperBand * 0.92;
+          }
+          sandyFloor[idx] = sandy;
+
+          const mainClear = 0.14 + (1 - axisNW) * 0.08 + Math.exp(-dShore / 40) * 0.06;
+          const inflowHaze = infScore * 0.22;
+          const sandyFog = sandy * 0.72;
+          baseTurbidity[idx] = Math.max(0.10, Math.min(0.95, mainClear + inflowHaze + sandyFog));
+          hardBottom[idx] = Math.max(0.05, Math.min(1, hard * (1 - wDens * 0.78) * (1 - sandy * 0.55)));
+        } else {
+          // Multi-lake calibration (Lisi Lake, Turtle Lake / Kus Tba, Algeti Reservoir)
+          const [cLon, cLat] = toLonLat(px, py);
+          const bSpanX = Math.max(1e-4, bounds.maxLon - bounds.minLon);
+          const axisEast = Math.max(0, Math.min(1, (cLon - bounds.minLon) / bSpanX));
+          basinFactor[idx] = isAlgeti ? axisEast : Math.max(0, Math.min(1, 0.5 + px / Math.max(100, lakeSpanM)));
+
+          // Base smooth slope from shoreline
+          let smoothBase;
+          if (isAlgeti) {
+            // West inflow shallow (4-14m) deepening eastward into 52-56m canyon dam gorge
+            const gorgeCap = 11.0 + axisEast * 46.5;
+            smoothBase = gorgeCap * (1 - Math.exp(-dShore / (85 + axisEast * 45)));
+            if (dShore < 28) smoothBase = Math.max(0.6, (dShore / 28) * (2.2 + axisEast * 4.0));
+          } else {
+            const bowlScale = isLisi ? 85 : 32;
+            const targetCap = isLisi ? 3.8 : 3.5;
+            smoothBase = targetCap * (1 - Math.exp(-dShore / bowlScale));
+            if (dShore < 18) smoothBase = Math.max(0.4, (dShore / 18) * (isLisi ? 1.2 : 1.0));
+          }
+
+          // IDW blend with digitized Deeper / limnological soundings
+          let idwW = 0;
+          let idwD = 0;
+          const idwSig = isAlgeti ? 280 : isLisi ? 95 : 42;
+          for (let k = 0; k < sonarM.length; k++) {
+            const dx = px - sonarM[k].x;
+            const dy = py - sonarM[k].y;
+            const w = Math.exp(-0.5 * (dx * dx + dy * dy) / (idwSig * idwSig));
+            idwW += w;
+            idwD += w * sonarM[k].d;
+          }
+          const sonarAvg = idwW > 0.02 ? idwD / idwW : smoothBase;
+          const alpha = idwW > 0.02 ? Math.min(0.88, Math.sqrt(idwW) * 0.75) * Math.min(1, dShore / (isAlgeti ? 35 : 15)) : 0;
+          let calcD = smoothBase * (1 - alpha) + sonarAvg * alpha + lmDepthMod;
+          const micro = (isAlgeti ? 0.55 : 0.12) * Math.sin(px * (isAlgeti ? 0.008 : 0.025)) * Math.cos(py * (isAlgeti ? 0.008 : 0.025));
+          calcD = Math.max(0.4, Math.min(maxDepthCap, calcD + micro));
+          depth[idx] = calcD;
+
+          // Pier proximity bonus for vertical hard structure (Lisi & Turtle wooden piers)
+          let pierNear = 0;
+          for (const pr of piersM) {
+            const dp = distToPath(pr, px, py, false);
+            if (dp < 45) pierNear = Math.max(pierNear, Math.exp(-0.5 * Math.pow(dp / 18, 2)));
+          }
+
+          if (isLisi) {
+            // Lisi Lake: dense OSM reedbed polygon (way 1156764509) + shallow macrophyte shelves (0.4-2.3m), open central 3-4m bowl
+            let inReedPoly = false;
+            let minReedEdge = 999;
+            for (const rp of reedPolygonsM) {
+              if (pointInPolyXY(rp, px, py)) inReedPoly = true;
+              minReedEdge = Math.min(minReedEdge, distToPath(rp, px, py, true));
+            }
+            const northWestBias = Math.max(0, (cLat - 41.7426) / 0.0038) * 0.55 + Math.max(0, (44.7362 - cLon) / 0.0065) * 0.45;
+            const shallowReedBelt = Math.max(0, Math.min(1, (2.25 - calcD) / 1.45)) * Math.max(0.25, northWestBias);
+            const reedVal = Math.max(inReedPoly ? 0.92 : 0, shallowReedBelt * 0.85) * (1 - pierNear * 0.65);
+            reedDensity[idx] = Math.max(0, Math.min(1, reedVal));
+
+            // Submerged macrophytes extend slightly deeper (to ~2.8m) outside emergent reeds
+            const subVeg = Math.max(0, Math.min(1, (2.95 - calcD) / 1.65)) * (0.45 + 0.45 * northWestBias) * (1 - pierNear * 0.45);
+            weedDensity[idx] = Math.max(reedDensity[idx], Math.min(0.95, subVeg));
+
+            // Ecotone edge (Eklov 1997 / Skov & Koed 2004): peak where reedbed / submerged weeds meet open central bowl (calcD 1.9-3.2m or reed edge <26m)
+            const reedEdgeRing = minReedEdge < 55 ? Math.exp(-0.5 * Math.pow((minReedEdge - 14) / 11, 2)) : 0;
+            const depthEdgeRing = Math.exp(-0.5 * Math.pow((calcD - 2.45) / 0.65, 2)) * 0.72;
+            weedEdgeScore[idx] = Math.max(reedEdgeRing, depthEdgeRing, pierNear * 0.6);
+
+            // Detritus/eutrophic turbidity higher inside dense reedbed & west creek, clearer in open central bowl
+            baseTurbidity[idx] = Math.max(0.18, Math.min(0.75, 0.25 + reedDensity[idx] * 0.26 + infScore * 0.18));
+            sandyFloor[idx] = Math.max(0, Math.min(0.35, (1 - reedDensity[idx]) * 0.20));
+            hardBottom[idx] = Math.max(0.08, Math.min(0.92, 0.20 + pierNear * 0.68 + (cLon > 44.7368 ? 0.30 : 0) - reedDensity[idx] * 0.15));
+          } else if (isTurtle) {
+            // Turtle Lake: Mtatsminda forest overhang & littoral reed pockets in 0.4-1.6m shallows, wooden piers along North promenade
+            const southForestBias = Math.max(0, (41.7004 - cLat) / 0.0008);
+            const cornerReed = Math.max(0, Math.min(1, (1.7 - calcD) / 1.1)) * (0.35 + 0.45 * southForestBias + 0.35 * (cLon < 44.7536 || cLon > 44.7556 ? 1 : 0));
+            reedDensity[idx] = Math.max(0, Math.min(0.85, cornerReed * (1 - pierNear * 0.7)));
+            weedDensity[idx] = Math.max(reedDensity[idx], Math.max(0, Math.min(0.8, (2.25 - calcD) / 1.4)) * (1 - pierNear * 0.4));
+            weedEdgeScore[idx] = Math.max(
+              Math.exp(-0.5 * Math.pow((calcD - 2.15) / 0.55, 2)) * 0.85,
+              pierNear * 0.72
+            );
+            baseTurbidity[idx] = Math.max(0.15, Math.min(0.55, 0.20 + reedDensity[idx] * 0.16 + infScore * 0.14));
+            sandyFloor[idx] = 0.10;
+            hardBottom[idx] = Math.max(0.12, Math.min(0.95, 0.30 + pierNear * 0.65 + (cLat > 41.7006 ? 0.25 : 0)));
+          } else {
+            // Algeti Canyon Reservoir: minimal weeds, rocky steep gorge bluffs, turbid western river inflow
+            const gentleInflowShelf = axisEast < 0.28 && calcD < 5.5 ? Math.max(0, (5.5 - calcD) / 5.5) * 0.22 : 0;
+            reedDensity[idx] = gentleInflowShelf * 0.45;
+            weedDensity[idx] = gentleInflowShelf;
+            weedEdgeScore[idx] = Math.exp(-0.5 * Math.pow((dShore - 28) / 14, 2)) * 0.35; // canyon shelf drop edge
+            baseTurbidity[idx] = Math.max(0.14, Math.min(0.72, 0.17 + infScore * 0.28 + Math.max(0, 0.35 - axisEast) * 0.22));
+            sandyFloor[idx] = axisEast < 0.22 ? 0.35 : 0.08;
+            hardBottom[idx] = Math.max(0.20, Math.min(0.95, Math.max(hard, 0.48 + axisEast * 0.28) * (1 - gentleInflowShelf)));
+          }
         }
-        sandyFloor[idx] = sandy;
-
-        // Persistent turbidity: foggy sandy water in upper Small Sea (~0.72-0.88), mild haze near inflows, clear rocky main sea (~0.14-0.24)
-        const mainClear = 0.14 + (1 - axisNW) * 0.08 + Math.exp(-dShore / 40) * 0.06;
-        const inflowHaze = infScore * 0.22;
-        const sandyFog = sandy * 0.72;
-        baseTurbidity[idx] = Math.max(0.10, Math.min(0.95, mainClear + inflowHaze + sandyFog));
-
-        hardBottom[idx] = Math.max(0.05, Math.min(1, hard * (1 - wDens * 0.78) * (1 - sandy * 0.55)));
       }
     }
 
-    // Fuse calibrated C-MAP Genesis depth anchors into the unified bathymetric surface
-    if (Array.isArray(data.cmapAnchors) && data.cmapAnchors.length > 0) {
+    // Fuse calibrated C-MAP Genesis depth anchors into Tbilisi Sea unified bathymetric surface
+    if (isTbilisiSea && Array.isArray(data.cmapAnchors) && data.cmapAnchors.length > 0) {
       const anchorsM = data.cmapAnchors.map(([lon, lat, d]) => {
         const [ax, ay] = toMeters(lon, lat);
         return { x: ax, y: ay, d };
@@ -319,7 +443,7 @@
           if (wSum > 0) {
             const sonarDepth = dSum / wSum;
             const blendAlpha = Math.min(0.95, Math.sqrt(maxW * 260));
-            depth[idx] = Math.max(0.4, Math.min(48, depth[idx] * (1 - blendAlpha) + sonarDepth * blendAlpha));
+            depth[idx] = Math.max(0.4, Math.min(maxDepthCap, depth[idx] * (1 - blendAlpha) + sonarDepth * blendAlpha));
           }
         }
       }
@@ -330,8 +454,8 @@
     // Trace upwind open-water fetch (meters) from any water point or shore segment along upwind unit vector (ux, uy)
     function computeWaterFetchAt(mx, my, ux, uy) {
       let fetchM = 0;
-      const stepM = 95;
-      const maxSteps = 66; // up to ~6.3 km across Tbilisi Sea
+      const stepM = Math.max(16, Math.min(95, Math.round(lakeSpanM / 72)));
+      const maxSteps = 70;
       for (let s = 1; s <= maxSteps; s++) {
         const sx = mx + ux * (s * stepM);
         const sy = my + uy * (s * stepM);
@@ -341,7 +465,7 @@
         }
         fetchM = s * stepM;
       }
-      return Math.max(35, fetchM);
+      return Math.max(stepM, fetchM);
     }
 
     // Textbook USACE Sverdrup-Munk-Bretschneider (SMB) lake wave height (m) & wave-base depth (m)
@@ -444,7 +568,8 @@
         nwCoolingWeight: nwCoolingWeight[idx],
         basinFactor: basinFactor[idx],
         baseTurbidity: baseTurbidity[idx],
-        sandyFloor: sandyFloor[idx]
+        sandyFloor: sandyFloor[idx],
+        reedDensity: reedDensity[idx]
       };
     }
 
@@ -481,7 +606,7 @@
         { rx: ux * c20 - uy * s20, ry: ux * s20 + uy * c20, w: 0.20, alive: true },
         { rx: ux * c20 + uy * s20, ry: -ux * s20 + uy * c20, w: 0.20, alive: true }
       ];
-      const steps = [140, 280, 480, 750, 1100, 1550, 2100];
+      const steps = [75, 140, 280, 480, 750, 1100, 1550, 2100];
       let maxEffSlope = 0;
       let peakDh = 0;
 
@@ -494,7 +619,7 @@
           const sx = mx + ray.rx * d;
           const sy = my + ray.ry * d;
           // If ray crosses open lake water, wind re-accelerates over water fetch -> cut terrain shelter along that ray
-          if (d >= 150 && sampleAtMeters(sx, sy)) {
+          if (d >= 120 && sampleAtMeters(sx, sy)) {
             ray.alive = false;
             continue;
           }
@@ -521,8 +646,9 @@
 
     return {
       cols, rows, x0, y0, x1, y1, cellW, cellH,
-      polyM, landmarkM,
-      inside, shoreDist, depth, slope, weedDensity, weedEdgeScore,
+      lakeId, ecoType, maxDepthCap, lakeSpanM, lakeConfig: data,
+      polyM, landmarkM, reedPolygonsM, piersM,
+      inside, shoreDist, depth, slope, weedDensity, weedEdgeScore, reedDensity,
       hardBottom, shoreNx, shoreNy, inflowWeight, nwCoolingWeight, basinFactor,
       baseTurbidity, sandyFloor,
       getCustomSonarCount: () => customSonarCount,

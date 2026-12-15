@@ -159,6 +159,95 @@
     fogCanvas.height = bath.rows;
     const fCtx = fogCanvas.getContext('2d');
 
+    // Web-Mercator tile cache for real Satellite / Street Map overlay around Tbilisi Sea
+    const tileCache = new Map();
+    const DEG_RAD = Math.PI / 180;
+    const mPerLonApprox = 111320 * Math.cos(41.742056 * DEG_RAD);
+
+    function getTileImage(url) {
+      let entry = tileCache.get(url);
+      if (!entry) {
+        if (tileCache.size > 240) {
+          const oldestKey = tileCache.keys().next().value;
+          tileCache.delete(oldestKey);
+        }
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        entry = { img, loaded: false, failed: false };
+        img.onload = () => { entry.loaded = true; };
+        img.onerror = () => { entry.failed = true; };
+        img.src = url;
+        tileCache.set(url, entry);
+      }
+      return entry;
+    }
+
+    function lonToTileX(lon, z) {
+      return Math.floor(((lon + 180) / 360) * Math.pow(2, z));
+    }
+
+    function latToTileY(lat, z) {
+      const r = lat * DEG_RAD;
+      return Math.floor(((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2) * Math.pow(2, z));
+    }
+
+    function tileXToLon(x, z) {
+      return (x / Math.pow(2, z)) * 360 - 180;
+    }
+
+    function tileYToLat(y, z) {
+      const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
+      return Math.atan(Math.sinh(n)) / DEG_RAD;
+    }
+
+    function drawTileLayer(w, h, mode) {
+      const pxPerDegLon = view.zoom * mPerLonApprox;
+      const zFloat = Math.log2((pxPerDegLon * 360) / 256);
+      const z = Math.max(12, Math.min(17, Math.round(zFloat)));
+      const maxTile = Math.pow(2, z) - 1;
+
+      const [wxMin, wyMax] = screenToWorld(0, 0);
+      const [wxMax, wyMin] = screenToWorld(w, h);
+      const [lonMin, latMax] = bath.toLonLat(wxMin, wyMax);
+      const [lonMax, latMin] = bath.toLonLat(wxMax, wyMin);
+
+      const tx0 = Math.max(0, lonToTileX(lonMin, z));
+      const tx1 = Math.min(maxTile, lonToTileX(lonMax, z));
+      const ty0 = Math.max(0, latToTileY(latMax, z));
+      const ty1 = Math.min(maxTile, latToTileY(latMin, z));
+
+      const drawPass = (urlBuilder, alpha = 1.0) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        for (let ty = ty0; ty <= ty1; ty++) {
+          const tLat0 = tileYToLat(ty, z);
+          const tLat1 = tileYToLat(ty + 1, z);
+          for (let tx = tx0; tx <= tx1; tx++) {
+            const tLon0 = tileXToLon(tx, z);
+            const tLon1 = tileXToLon(tx + 1, z);
+            const [mx0, my0] = bath.toMeters(tLon0, tLat0);
+            const [mx1, my1] = bath.toMeters(tLon1, tLat1);
+            const [sx0, sy0] = worldToScreen(mx0, my0);
+            const [sx1, sy1] = worldToScreen(mx1, my1);
+            const entry = getTileImage(urlBuilder(tx, ty, z));
+            if (entry.loaded) {
+              ctx.drawImage(entry.img, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
+            }
+          }
+        }
+        ctx.restore();
+      };
+
+      if (mode === 'osm') {
+        drawPass((x, y, zoom) => `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`, 0.78);
+      } else {
+        // Satellite (Esri World Imagery) + keyless Esri road & place labels
+        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`, 0.80);
+        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${zoom}/${y}/${x}`, 0.85);
+        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${zoom}/${y}/${x}`, 0.90);
+      }
+    }
+
     // View camera state (center mx, my and zoom pixels-per-meter)
     const view = {
       cx: 0,
@@ -247,6 +336,7 @@
         clickedSpot,
         fieldLogs,
         selectedAreaRank,
+        baseMapMode,
         animPhase
       } = state;
 
@@ -257,9 +347,13 @@
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1. Land backdrop (C-MAP Genesis dark slate topographic terrain)
+      // 1. Land backdrop (C-MAP Genesis dark slate or live Satellite / Street Map overlay)
       ctx.fillStyle = '#0b111c';
       ctx.fillRect(0, 0, w, h);
+
+      if (layers.baseMap) {
+        drawTileLayer(w, h, baseMapMode || 'satellite');
+      }
 
       // Subtle metric lat/lon grid
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
@@ -608,7 +702,18 @@
       ctx.fillStyle = '#e2e8f0';
       ctx.font = '600 10px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
-      ctx.fillText(barM >= 1000 ? `${(barM / 1000).toFixed(1)} km` : `${barM} m`, 26, h - 26);
+      const scaleText = barM >= 1000 ? `${(barM / 1000).toFixed(1)} km` : `${barM} m`;
+      ctx.fillText(scaleText, 26, h - 26);
+
+      if (layers.baseMap) {
+        ctx.fillStyle = 'rgba(203, 213, 225, 0.68)';
+        ctx.font = '500 9px Inter, system-ui, sans-serif';
+        ctx.fillText(
+          baseMapMode === 'osm' ? 'Map: © OpenStreetMap' : 'Imagery & Labels: Esri',
+          barPx + 44,
+          h - 21
+        );
+      }
 
       ctx.restore();
     }

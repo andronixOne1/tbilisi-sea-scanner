@@ -29,6 +29,7 @@
     fiveDayWindows: [],
     fiveDayCacheKey: '',
     fiveDayOpen: false,
+    baseMapMode: 'satellite',
     animPhase: 0,
     layers: {
       clouds: true,
@@ -38,7 +39,8 @@
       bathymetry: true,
       wind: true,
       labels: true,
-      logs: true
+      logs: true,
+      baseMap: true
     }
   };
 
@@ -392,12 +394,20 @@
     chkBathy: 'bathymetry',
     chkWind: 'wind',
     chkLabels: 'labels',
-    chkLogs: 'logs'
+    chkLogs: 'logs',
+    chkBaseMap: 'baseMap'
   };
   Object.entries(layerMap).forEach(([id, key]) => {
     document.getElementById(id).addEventListener('change', (e) => {
       state.layers[key] = e.target.checked;
+      if (id === 'chkBaseMap') {
+        document.getElementById('baseMapMode').style.display = e.target.checked ? 'block' : 'none';
+      }
     });
+  });
+
+  document.getElementById('baseMapMode').addEventListener('change', (e) => {
+    state.baseMapMode = e.target.value;
   });
 
   // Zoom controls
@@ -1042,6 +1052,7 @@
       clickedSpot: state.clickedSpot,
       fieldLogs: state.fieldLogs,
       selectedAreaRank: state.selectedAreaRank,
+      baseMapMode: state.baseMapMode,
       animPhase: state.animPhase
     });
     requestAnimationFrame(animate);

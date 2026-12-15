@@ -240,21 +240,28 @@
       const mPerLonDyn = 111320 * Math.cos(centerLat * DEG_RAD);
       const pxPerDegLon = view.zoom * mPerLonDyn;
       const zFloat = Math.log2((pxPerDegLon * 360) / 256);
-      const z = Math.max(12, Math.min(18, Math.round(zFloat)));
-      const maxTile = Math.pow(2, z) - 1;
+      const maxModeZ = (mode === 'esri' || mode === 'osm') ? 18 : 21;
+      const zTarget = Math.max(12, Math.min(maxModeZ, Math.round(zFloat)));
 
       const [wxMin, wyMax] = screenToWorld(0, 0);
       const [wxMax, wyMin] = screenToWorld(w, h);
       const [lonMin, latMax] = bath.toLonLat(wxMin, wyMax);
       const [lonMax, latMin] = bath.toLonLat(wxMax, wyMin);
 
-      const tx0 = Math.max(0, lonToTileX(lonMin, z));
-      const tx1 = Math.min(maxTile, lonToTileX(lonMax, z));
-      const ty0 = Math.max(0, latToTileY(latMax, z));
-      const ty1 = Math.min(maxTile, latToTileY(latMin, z));
+      const drawPass = (urlBuilder, alpha = 1.0, zCap = 21) => {
+        const z = Math.max(12, Math.min(zCap, zTarget));
+        const maxTile = Math.pow(2, z) - 1;
+        const tx0 = Math.max(0, lonToTileX(lonMin, z));
+        const tx1 = Math.min(maxTile, lonToTileX(lonMax, z));
+        const ty0 = Math.max(0, latToTileY(latMax, z));
+        const ty1 = Math.min(maxTile, latToTileY(latMin, z));
 
-      const drawPass = (urlBuilder, alpha = 1.0) => {
+        // Guard against runaway tile count on ultra-wide viewports
+        if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 120) return;
+
         ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.globalAlpha = alpha;
         for (let ty = ty0; ty <= ty1; ty++) {
           const tLat0 = tileYToLat(ty, z);
@@ -269,24 +276,49 @@
             const entry = getTileImage(urlBuilder(tx, ty, z));
             if (entry.loaded) {
               ctx.drawImage(entry.img, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
+            } else {
+              // Seamless parent-tile cushion while higher zoom tiles stream in
+              for (let dz = 1; dz <= 3 && (z - dz) >= 12; dz++) {
+                const pz = z - dz;
+                const scale = 1 << dz;
+                const ptx = Math.floor(tx / scale);
+                const pty = Math.floor(ty / scale);
+                const pEntry = tileCache.get(urlBuilder(ptx, pty, pz));
+                if (pEntry && pEntry.loaded && pEntry.img.width) {
+                  const subSize = pEntry.img.width / scale;
+                  const subX = (tx % scale) * subSize;
+                  const subY = (ty % scale) * subSize;
+                  ctx.drawImage(pEntry.img, subX, subY, subSize, subSize, sx0, sy0, sx1 - sx0 + 0.6, sy1 - sy0 + 0.6);
+                  break;
+                }
+              }
             }
           }
         }
         ctx.restore();
       };
 
+      const naprUrl = (x, y, zoom) => `https://nt0.napr.gov.ge/NGCache?x=${x}&y=${y}&z=${zoom}&l=ORTHO_GEORGIA_4`;
+      const esriUrl = (x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
+      const roadsUrl = (x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${zoom}/${y}/${x}`;
+      const placesUrl = (x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${zoom}/${y}/${x}`;
+
       if (mode === 'osm') {
-        drawPass((x, y, zoom) => `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`, 0.78);
-      } else if (mode === 'napr') {
-        // Official Georgia NAPR High-Resolution Aerial Orthophoto (maps.gov.ge) + Esri road & place labels
-        drawPass((x, y, zoom) => `https://nt0.napr.gov.ge/NGCache?x=${x}&y=${y}&z=${zoom}&l=ORTHO_GEORGIA_4`, 0.88);
-        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${zoom}/${y}/${x}`, 0.78);
-        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${zoom}/${y}/${x}`, 0.88);
+        drawPass((x, y, zoom) => `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`, 0.80, 18);
+      } else if (mode === 'esri') {
+        drawPass(esriUrl, 0.85, 18);
+        drawPass(roadsUrl, 0.85, 17);
+        drawPass(placesUrl, 0.90, 17);
+      } else if (mode === 'napr_clean') {
+        // Pure NAPR z=12..21 Aerial Orthophoto without street overlays
+        drawPass(esriUrl, 0.55, 17);
+        drawPass(naprUrl, 0.94, 21);
       } else {
-        // Satellite (Esri World Imagery) + keyless Esri road & place labels
-        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`, 0.80);
-        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${zoom}/${y}/${x}`, 0.85);
-        drawPass((x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${zoom}/${y}/${x}`, 0.90);
+        // Default Satellite Mode ('napr' / 'satellite'): Official Georgia NAPR Ultra-HD Orthophoto up to z=21 + Esri labels
+        drawPass(esriUrl, 0.50, 17);
+        drawPass(naprUrl, 0.92, 21);
+        drawPass(roadsUrl, 0.72, 17);
+        drawPass(placesUrl, 0.85, 17);
       }
     }
 
@@ -297,6 +329,14 @@
       zoom: 0.12,
       fitZoom: 0.12
     };
+
+    function getMaxZoom() {
+      return Math.max(view.fitZoom * 28, 14.0);
+    }
+
+    function getMinZoom() {
+      return view.fitZoom * 0.7;
+    }
 
     function fitToCanvas() {
       const dpr = window.devicePixelRatio || 1;
@@ -852,8 +892,7 @@
       }
 
       // 10. Dynamic Scale Bar (bottom-left)
-      const targetBarPx = 110;
-      const niceSteps = [25, 50, 100, 200, 250, 500, 1000, 1500, 2000];
+      const niceSteps = [2, 5, 10, 25, 50, 100, 200, 250, 500, 1000, 1500, 2000];
       let barM = niceSteps[0];
       for (const s of niceSteps) {
         if (s * view.zoom <= 145) barM = s;
@@ -881,9 +920,9 @@
         ctx.fillText(
           baseMapMode === 'osm'
             ? 'Map: © OpenStreetMap'
-            : baseMapMode === 'napr'
-              ? 'Orthophoto: NAPR (maps.gov.ge) · Labels: Esri'
-              : 'Imagery & Labels: Esri',
+            : baseMapMode === 'esri'
+              ? 'Satellite & Labels: Esri'
+              : 'Satellite: NAPR Ultra-HD (maps.gov.ge)',
           barPx + 44,
           h - 21
         );
@@ -894,6 +933,8 @@
 
     return {
       view,
+      getMaxZoom,
+      getMinZoom,
       fitToCanvas,
       worldToScreen,
       screenToWorld,

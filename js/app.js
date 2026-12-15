@@ -674,12 +674,12 @@
     state.baseMapMode = e.target.value;
   });
 
-  // Zoom controls
+  // Zoom controls (scales smoothly down to z=21 sub-meter NAPR orthophoto resolution)
   document.getElementById('btnZoomIn').addEventListener('click', () => {
-    renderer.view.zoom = Math.min(renderer.view.fitZoom * 8, renderer.view.zoom * 1.35);
+    renderer.view.zoom = Math.min(renderer.getMaxZoom(), renderer.view.zoom * 1.45);
   });
   document.getElementById('btnZoomOut').addEventListener('click', () => {
-    renderer.view.zoom = Math.max(renderer.view.fitZoom * 0.7, renderer.view.zoom / 1.35);
+    renderer.view.zoom = Math.max(renderer.getMinZoom(), renderer.view.zoom / 1.45);
   });
   document.getElementById('btnZoomFit').addEventListener('click', () => {
     state.selectedAreaRank = null;
@@ -802,7 +802,7 @@
     const sy = e.clientY - rect.top;
     const [wxBefore, wyBefore] = renderer.screenToWorld(sx, sy);
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    renderer.view.zoom = Math.max(renderer.view.fitZoom * 0.7, Math.min(renderer.view.fitZoom * 9, renderer.view.zoom * factor));
+    renderer.view.zoom = Math.max(renderer.getMinZoom(), Math.min(renderer.getMaxZoom(), renderer.view.zoom * factor));
     const [wxAfter, wyAfter] = renderer.screenToWorld(sx, sy);
     renderer.view.cx += wxBefore - wxAfter;
     renderer.view.cy += wyBefore - wyAfter;
@@ -873,7 +873,7 @@
       // Anchor the world point under previous midpoint and keep it locked under new midpoint while scaling
       const [wxAnchor, wyAnchor] = renderer.screenToWorld(pinchState.midX, pinchState.midY);
       const scaleFactor = cur.dist / pinchState.dist;
-      const nextZoom = Math.max(renderer.view.fitZoom * 0.7, Math.min(renderer.view.fitZoom * 9, renderer.view.zoom * scaleFactor));
+      const nextZoom = Math.max(renderer.getMinZoom(), Math.min(renderer.getMaxZoom(), renderer.view.zoom * scaleFactor));
       renderer.view.zoom = nextZoom;
 
       const dpr = window.devicePixelRatio || 1;

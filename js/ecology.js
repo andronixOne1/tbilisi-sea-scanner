@@ -739,8 +739,9 @@
       cloudField[i] = norm < 0.09 ? 0 : Math.pow(norm, 1.15);
     }
 
-    // Extract Top Live Fishing Area Suggestions (spatial clustering of cloud peaks)
+    // Extract Top Live Fishing Area Suggestions & Safe Shore Wind-Sheltered Outlines
     const suggestions = extractCloudAreaSuggestions(bath, cloudField, windFields, turbidityField, limno, speciesId, light, landmarkM);
+    const shoreSpots = computeShoreFishingSpots(bath, windFields, cloudField, limno);
 
     return {
       speciesId,
@@ -752,8 +753,119 @@
       activity,
       targetDepthLabel,
       keyDriverNote,
-      suggestions
+      suggestions,
+      shoreSpots
     };
+  }
+
+  function computeShoreFishingSpots(bath, windFields, cloudField, limno) {
+    const poly = bath.polyM;
+    const n = poly.length;
+    if (n < 3) return [];
+
+    const windSpeed = limno.liveWindSpeed || 0;
+    const wx = windFields.wx;
+    const wy = windFields.wy;
+
+    const rawSegs = [];
+    for (let i = 0; i < n; i++) {
+      const pA = poly[i];
+      const pB = poly[(i + 1) % n];
+      const dx = pB[0] - pA[0];
+      const dy = pB[1] - pA[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const mx = (pA[0] + pB[0]) * 0.5;
+      const my = (pA[1] + pB[1]) * 0.5;
+
+      let nx = -dy / len;
+      let ny = dx / len;
+      // Ensure normal points strictly INTO the lake (direction angler casts from shore)
+      if (!bath.sampleAtMeters(mx + nx * 24, my + ny * 24)) {
+        if (bath.sampleAtMeters(mx - nx * 24, my - ny * 24)) {
+          nx = -nx;
+          ny = -ny;
+        }
+      }
+
+      // Dot product > 0 means wind pushes FROM behind angler's back INTO the lake (sheltered!)
+      const backWindDot = wx * nx + wy * ny;
+
+      // Evaluate castable water (35-85m straight out from shore)
+      const s40 = bath.sampleAtMeters(mx + nx * 40, my + ny * 40);
+      const s65 = bath.sampleAtMeters(mx + nx * 65, my + ny * 65);
+      const s90 = bath.sampleAtMeters(mx + nx * 90, my + ny * 90);
+      let castFish = 0;
+      let castDepth = 0;
+      for (const s of [s40, s65, s90]) {
+        if (s) {
+          castFish = Math.max(castFish, cloudField[s.idx] || 0);
+          castDepth = Math.max(castDepth, s.depth || 0);
+        }
+      }
+      const shoreQuality = 0.65 * castFish + 0.35 * clamp01(castDepth / 8.0);
+
+      let rawScore;
+      if (windSpeed < 6) {
+        // Light/calm wind: wind-from-back + fishable water are best; calm sides are okay
+        rawScore = 0.24 + backWindDot * 0.40 + (shoreQuality - 0.30) * 0.35;
+      } else {
+        // Moderate to strong wind: wind at back (leeward) dominates shore comfort & safety
+        const windWeight = Math.min(1.0, 0.58 + (windSpeed / 30) * 0.32);
+        rawScore = backWindDot * windWeight + (shoreQuality - 0.30) * 0.32;
+      }
+
+      rawSegs.push({
+        ax: pA[0], ay: pA[1],
+        bx: pB[0], by: pB[1],
+        mx, my, nx, ny,
+        backWindDot,
+        shoreQuality,
+        rawScore
+      });
+    }
+
+    // Circular smoothing along shoreline so green & yellow outlines form clean continuous runs
+    const out = [];
+    const radius = 4;
+    for (let i = 0; i < n; i++) {
+      let sumScore = 0;
+      let sumDot = 0;
+      let wTot = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const j = (i + k + n) % n;
+        const w = radius + 1 - Math.abs(k);
+        sumScore += rawSegs[j].rawScore * w;
+        sumDot += rawSegs[j].backWindDot * w;
+        wTot += w;
+      }
+      const avgScore = sumScore / wTot;
+      const avgDot = sumDot / wTot;
+
+      let tier = 'avoid';
+      if (windSpeed < 6) {
+        tier = (avgScore >= 0.32 && avgDot >= 0.12) ? 'best' : 'okay';
+      } else {
+        if (avgDot >= 0.32 && avgScore >= 0.28) {
+          tier = 'best';
+        } else if (avgDot >= -0.14 && avgScore >= -0.05) {
+          tier = 'okay';
+        }
+      }
+
+      if (tier !== 'avoid') {
+        out.push({
+          ax: rawSegs[i].ax,
+          ay: rawSegs[i].ay,
+          bx: rawSegs[i].bx,
+          by: rawSegs[i].by,
+          nx: rawSegs[i].nx,
+          ny: rawSegs[i].ny,
+          tier,
+          backWindDot: Number(avgDot.toFixed(2))
+        });
+      }
+    }
+    return out;
   }
 
   function extractCloudAreaSuggestions(bath, cloudField, windFields, turbidityField, limno, speciesId, light, landmarkM) {

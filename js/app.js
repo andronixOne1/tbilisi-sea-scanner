@@ -33,6 +33,7 @@
     animPhase: 0,
     layers: {
       clouds: true,
+      shoreSpots: true,
       weeds: true,
       fog: true,
       contours: true,
@@ -388,6 +389,7 @@
   // Layer toggles
   const layerMap = {
     chkClouds: 'clouds',
+    chkShoreSpots: 'shoreSpots',
     chkWeeds: 'weeds',
     chkFog: 'fog',
     chkContours: 'contours',

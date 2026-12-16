@@ -402,12 +402,26 @@
       const surgePct = Math.round((limno.inflowSurge || 0) * 100);
       const runoffPct = Math.round((limno.runoffIndex || 0) * 100);
       const sat = state.sentinel2;
-      const cldTxt = lang === 'ru' ? 'обл' : lang === 'ka' ? 'ღრუბ' : 'cld';
+      const clrWord = lang === 'ru' ? 'чист.' : lang === 'ka' ? 'სუფთა' : 'clr';
+      const satClearVal = sat && typeof sat.lakeClearPct === 'number'
+        ? sat.lakeClearPct
+        : sat ? Math.round(100 - (sat.cloudCover || 0)) : null;
       const satStr = sat && sat.hasRaster
-        ? `S2 ${sat.date} (${sat.cloudCover}% ${cldTxt})`
+        ? `S2 ${sat.date} (${satClearVal}% ${clrWord})`
         : sat && sat.date
           ? `S2 ${sat.date}`
           : 'S2 Sync...';
+      const wlEl = document.getElementById('waterLevelDateText');
+      if (wlEl) {
+        const cfg = state.lakeConfig || {};
+        const baseDt = cfg.waterLevelDate || '2026-12-09';
+        const s2Dt = sat && sat.date ? sat.date : '';
+        const useS2 = s2Dt && s2Dt >= baseDt && satClearVal !== null;
+        const syncDate = useS2 ? s2Dt : baseDt;
+        const srcTag = useS2 ? `S2 ${satClearVal}%` : (sat && sat.date ? `S2 ${sat.date.slice(5)} + Sat` : 'S2 + Sat');
+        wlEl.textContent = `${syncDate} (${srcTag})`;
+        wlEl.title = `${cfg.waterLevelSource || 'Sentinel-2 Visible'} | Live S2: ${s2Dt || '--'}`;
+      }
       const lunar = limno.lunar || {};
       const sprTitle = lang === 'ru' ? 'Родники и ручьи' : lang === 'ka' ? 'წყაროები და ნაკადულები' : 'Springs &amp; Creeks';
       const runoffStr = lang === 'ru' ? `Сток дождей (+${surgePct}%)` : lang === 'ka' ? `ნალექის ჩამონადენი (+${surgePct}%)` : `Runoff seepage (+${surgePct}%)`;
@@ -584,6 +598,14 @@
     const smsEl = document.getElementById('sonarMergeStatus');
     if (smsEl && document.getElementById('btnClearSonar')?.style.display === 'none') {
       smsEl.textContent = defaultSonarStatusLabel(cfg.id);
+    }
+    const wlEl = document.getElementById('waterLevelDateText');
+    if (wlEl) {
+      const sat = state.sentinel2;
+      const baseDt = cfg.waterLevelDate || '2026-12-09';
+      const s2Dt = sat && sat.date ? sat.date : '';
+      const useS2 = s2Dt && s2Dt >= baseDt && typeof sat.lakeClearPct === 'number';
+      wlEl.textContent = useS2 ? `${s2Dt} (S2 ${sat.lakeClearPct}%)` : `${baseDt} (S2 + Sat)`;
     }
   }
 

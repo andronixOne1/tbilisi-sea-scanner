@@ -301,23 +301,27 @@
       };
 
       const naprUrl = (x, y, zoom) => `https://nt0.napr.gov.ge/NGCache?x=${x}&y=${y}&z=${zoom}&l=ORTHO_GEORGIA_4`;
+      const googleSatUrl = (x, y, zoom) => `https://mt1.google.com/vt/lyrs=s&x=${x}&y=${y}&z=${zoom}`;
+      const googleHybUrl = (x, y, zoom) => `https://mt1.google.com/vt/lyrs=y&x=${x}&y=${y}&z=${zoom}`;
       const esriUrl = (x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${y}/${x}`;
       const roadsUrl = (x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${zoom}/${y}/${x}`;
       const placesUrl = (x, y, zoom) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${zoom}/${y}/${x}`;
 
       if (mode === 'osm') {
         drawPass((x, y, zoom) => `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`, 0.80, 18);
+      } else if (mode === 'google') {
+        drawPass(googleHybUrl, 0.90, 20);
       } else if (mode === 'esri') {
         drawPass(esriUrl, 0.85, 18);
         drawPass(roadsUrl, 0.85, 17);
         drawPass(placesUrl, 0.90, 17);
       } else if (mode === 'napr_clean') {
         // Pure NAPR z=12..21 Aerial Orthophoto without street overlays
-        drawPass(esriUrl, 0.55, 17);
+        drawPass(googleSatUrl, 0.45, 18);
         drawPass(naprUrl, 0.94, 21);
       } else {
         // Default Satellite Mode ('napr' / 'satellite'): Official Georgia NAPR Ultra-HD Orthophoto up to z=21 + Esri labels
-        drawPass(esriUrl, 0.50, 17);
+        drawPass(googleSatUrl, 0.40, 18);
         drawPass(naprUrl, 0.92, 21);
         drawPass(roadsUrl, 0.72, 17);
         drawPass(placesUrl, 0.85, 17);

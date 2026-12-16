@@ -270,14 +270,14 @@
     return [easting, northing];
   }
 
-  // Live 10m Sentinel-2 L2A Water Clarity (NDTI) & Chlorophyll-a (NDCI) scanner via AWS Earth Search + geotiff.js
+  // Live 10m Sentinel-2 L2A Water Clarity (NDTI), Chlorophyll (NDCI) & Per-Lake Visible Water Scan via AWS Earth Search + geotiff.js
   async function fetchLatestSentinel2(bounds, lakeId = 'tbilisi_sea') {
-    const CACHE_KEY = `tbilisi_sentinel2_cache_${lakeId}_v1`;
+    const CACHE_KEY = `tbilisi_sentinel2_cache_${lakeId}_v2`;
     try {
       const cachedRaw = localStorage.getItem(CACHE_KEY);
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw);
-        if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < 24 * 3600 * 1000 && Array.isArray(cached.ndtiGrid)) {
+        if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < 12 * 3600 * 1000 && Array.isArray(cached.ndtiGrid)) {
           return cached;
         }
       }
@@ -289,32 +289,15 @@
       body: JSON.stringify({
         collections: ['sentinel-2-l2a'],
         bbox: [bounds.minLon, bounds.minLat, bounds.maxLon, bounds.maxLat],
-        query: { 'eo:cloud_cover': { lt: 18 } },
-        limit: 4
+        limit: 12
       })
     });
     if (!searchReq.ok) throw new Error(`Sentinel-2 STAC HTTP ${searchReq.status}`);
     const stac = await searchReq.json();
-    const feat = (stac.features || []).find((f) => f.assets && f.assets.green && f.assets.red && f.assets.rededge1 && f.assets.scl);
-    if (!feat) throw new Error('No clear Sentinel-2 scene found');
-
-    const acqDate = (feat.properties.datetime || '').slice(0, 10);
-    const cloudCover = Number((feat.properties['eo:cloud_cover'] ?? 0).toFixed(1));
-    const epsg = feat.properties['proj:epsg'] || 32638;
-
-    // Default metadata-only result if GeoTIFF library unavailable
-    if (epsg !== 32638 || typeof global.GeoTIFF === 'undefined') {
-      return {
-        isLive: true,
-        hasRaster: false,
-        date: acqDate,
-        cloudCover,
-        cols: 0,
-        rows: 0,
-        ndtiGrid: null,
-        ndciGrid: null
-      };
-    }
+    const candidates = (stac.features || []).filter(
+      (f) => f.assets && f.assets.green && f.assets.red && f.assets.rededge1 && f.assets.scl && (f.properties['eo:cloud_cover'] ?? 0) < 92
+    );
+    if (candidates.length === 0) throw new Error('No Sentinel-2 scene found');
 
     const [minE, minN] = lonLatToUtm38N(bounds.minLon, bounds.minLat);
     const [maxE, maxN] = lonLatToUtm38N(bounds.maxLon, bounds.maxLat);
@@ -337,9 +320,68 @@
         window: [wx0, wy0, wx1, wy1],
         width: outCols,
         height: outRows,
-        resampleMethod: 'bilinear'
+        resampleMethod: 'nearest'
       });
       return ras[0];
+    }
+
+    // Check most recent acquisitions where THIS SPECIFIC LAKE is visible & clear (even if rest of 110km tile has clouds)
+    let chosenFeat = candidates.find((f) => (f.properties['eo:cloud_cover'] ?? 100) < 20) || candidates[0];
+    let chosenLakeClearPct = null;
+
+    if (typeof global.GeoTIFF !== 'undefined') {
+      const seenDates = new Set();
+      let bestVisible = null;
+      for (const cand of candidates) {
+        const epsg = cand.properties['proj:epsg'] || 32638;
+        if (epsg !== 32638) continue;
+        const dt = (cand.properties.datetime || '').slice(0, 10);
+        if (seenDates.has(dt)) continue;
+        seenDates.add(dt);
+        try {
+          const sclQuick = await readAssetWindow(cand.assets.scl);
+          let validPx = 0;
+          let cloudPx = 0;
+          let sclWaterPx = 0;
+          for (let i = 0; i < sclQuick.length; i++) {
+            const v = sclQuick[i];
+            if (v === 0) continue;
+            validPx++;
+            if (v === 8 || v === 9 || v === 10) cloudPx++;
+            else if (v === 6) sclWaterPx++;
+          }
+          const clrRatio = validPx > 0 ? (validPx - cloudPx) / validPx : 0;
+          const minWaterReq = lakeId === 'turtle_lake' ? 40 : 120;
+          if (clrRatio >= 0.72 && sclWaterPx >= minWaterReq) {
+            bestVisible = { feat: cand, lakeClearPct: Math.round(clrRatio * 100) };
+            break; // newest cloud-free / visible water scene for this lake!
+          }
+        } catch (_) {}
+      }
+      if (bestVisible) {
+        chosenFeat = bestVisible.feat;
+        chosenLakeClearPct = bestVisible.lakeClearPct;
+      }
+    }
+
+    const feat = chosenFeat;
+    const acqDate = (feat.properties.datetime || '').slice(0, 10);
+    const cloudCover = Number((feat.properties['eo:cloud_cover'] ?? 0).toFixed(1));
+    const epsg = feat.properties['proj:epsg'] || 32638;
+
+    // Default metadata-only result if GeoTIFF library unavailable
+    if (epsg !== 32638 || typeof global.GeoTIFF === 'undefined') {
+      return {
+        isLive: true,
+        hasRaster: false,
+        date: acqDate,
+        cloudCover,
+        lakeClearPct: chosenLakeClearPct ?? Math.round(100 - cloudCover),
+        cols: 0,
+        rows: 0,
+        ndtiGrid: null,
+        ndciGrid: null
+      };
     }
 
     const [b03, b04, b05, scl] = await Promise.all([
@@ -353,12 +395,17 @@
     const ndtiGrid = new Array(total).fill(null);
     const ndciGrid = new Array(total).fill(null);
     let waterPx = 0;
+    let clearPx = 0;
+    let validPx = 0;
     let ndtiSum = 0;
     let ndciSum = 0;
 
     for (let i = 0; i < total; i++) {
-      // SCL === 6 is Sentinel-2 L2A Water class; also allow 5/7 mixed shoreline shallow water when reflectivity low
       const c = scl[i];
+      if (c !== 0) {
+        validPx++;
+        if (c !== 8 && c !== 9 && c !== 10) clearPx++;
+      }
       if (c !== 6) continue;
       const g = b03[i];
       const r = b04[i];
@@ -375,12 +422,14 @@
       waterPx++;
     }
 
+    const lakeClearPct = chosenLakeClearPct ?? (validPx > 0 ? Math.round((clearPx / validPx) * 100) : Math.round(100 - cloudCover));
     const payload = {
       isLive: true,
       hasRaster: waterPx >= 18,
       fetchedAt: Date.now(),
       date: acqDate,
       cloudCover,
+      lakeClearPct,
       minLon: bounds.minLon,
       maxLon: bounds.maxLon,
       minLat: bounds.minLat,

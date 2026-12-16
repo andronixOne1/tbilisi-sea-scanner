@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Fish Scanner" />
+  <link rel="manifest" href="manifest.webmanifest?v=15" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <div class="app-shell">
@@ -49,6 +57,9 @@
           <button class="lang-btn" data-lang="ru" type="button">RU</button>
           <button class="lang-btn" data-lang="ka" type="button">KA</button>
         </div>
+        <button class="btn-install-app" id="btnInstallApp" type="button" data-i18n-title="install_app_title" title="Install as fullscreen mobile app without browser borders">
+          <span aria-hidden="true">📲</span> <span data-i18n="btn_install_app">Install App</span>
+        </button>
         <button class="btn-log-exp" id="btnOpenLogModal" type="button" title="Log real fishing catch/condition experience to calibrate future forecasts">
           <span data-i18n="btn_log_exp">+ Log Experience</span> <span id="logCountBadge" class="log-count-pill">0</span>
         </button>
@@ -470,14 +481,56 @@
     </div>
   </div>
 
+  <!-- Mobile Fullscreen Install Modal (iOS & Android) -->
+  <div class="modal-backdrop" id="installAppModal" aria-hidden="true">
+    <div class="modal-dialog install-modal" role="dialog" aria-modal="true" aria-labelledby="installModalTitle">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" id="installModalTitle" data-i18n="install_modal_title">Install as Fullscreen App</div>
+          <div class="modal-sub" data-i18n="install_modal_sub">Runs borderless without Safari/Chrome address bar &amp; syncs water levels monthly</div>
+        </div>
+        <button class="btn-ghost" id="btnCloseInstallModal" type="button" data-i18n="btn_close">Close</button>
+      </div>
+
+      <div class="install-status-banner" id="installStatusBanner" data-i18n="install_status_browser">
+        Running inside browser window — install to Home Screen for full-screen borderless mode.
+      </div>
+
+      <div id="installNativeBox" class="install-native-box" style="display:none">
+        <button class="btn-primary" id="btnTriggerNativeInstall" type="button" style="width:100%" data-i18n="btn_install_now">Install Fullscreen App Now</button>
+      </div>
+
+      <div class="install-cards">
+        <div class="install-card">
+          <div class="install-card-head"> iPhone / iPad (iOS Safari)</div>
+          <ol class="install-steps">
+            <li data-i18n="ios_step_1">Open this page in Apple <strong>Safari</strong> (in-app browsers or Chrome on iOS cannot install fullscreen shortcuts).</li>
+            <li data-i18n="ios_step_2">Tap the <strong>Share</strong> icon (square with upward arrow ↑) in Safari's toolbar.</li>
+            <li data-i18n="ios_step_3">Scroll down and tap <strong>Add to Home Screen</strong>, then confirm <strong>Add</strong>.</li>
+            <li data-i18n="ios_step_4">Open the new <strong>Fish Scanner</strong> icon from your Home Screen — it launches borderless fullscreen!</li>
+          </ol>
+        </div>
+
+        <div class="install-card">
+          <div class="install-card-head">🤖 Android (Chrome / Edge / Samsung)</div>
+          <ol class="install-steps">
+            <li data-i18n="and_step_1">Tap <strong>Install Fullscreen App Now</strong> above if shown, or tap Chrome's top-right <strong>⋮ Menu</strong>.</li>
+            <li data-i18n="and_step_2">Choose <strong>Add to Home screen → Install app</strong> (not plain shortcut).</li>
+            <li data-i18n="and_step_3">Confirm <strong>Install</strong> to launch borderless full-screen directly from your app drawer.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js" defer></script>
-  <script src="js/i18n.js?v=14"></script>
-  <script src="js/tbilisi_data.js?v=14"></script>
-  <script src="js/lakes_data.js?v=14"></script>
-  <script src="js/bathymetry.js?v=14"></script>
-  <script src="js/weather.js?v=14"></script>
-  <script src="js/ecology.js?v=14"></script>
-  <script src="js/renderer.js?v=14"></script>
-  <script src="js/app.js?v=14"></script>
+  <script src="js/i18n.js?v=15"></script>
+  <script src="js/tbilisi_data.js?v=15"></script>
+  <script src="js/lakes_data.js?v=15"></script>
+  <script src="js/bathymetry.js?v=15"></script>
+  <script src="js/weather.js?v=15"></script>
+  <script src="js/ecology.js?v=15"></script>
+  <script src="js/renderer.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
 </html>

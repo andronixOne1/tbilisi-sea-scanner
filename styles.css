@@ -34,6 +34,7 @@ html, body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 /* Header */
@@ -42,7 +43,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 14px;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
   background: #0a101d;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -1507,4 +1508,85 @@ select.sim-select {
 .five-day-summary {
   font-size: 10px;
   color: var(--text-muted);
+}
+
+/* PWA Fullscreen Install Button & Modal + Safe Area */
+.btn-install-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  transition: all 0.15s ease;
+}
+
+.btn-install-app:hover {
+  background: rgba(14, 165, 233, 0.34);
+  border-color: rgba(125, 211, 252, 0.85);
+}
+
+.install-modal {
+  max-width: 520px;
+}
+
+.install-status-banner {
+  font-size: 11px;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+
+.install-status-banner.installed {
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.38);
+}
+
+.install-native-box {
+  margin-bottom: 10px;
+}
+
+.install-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.install-card {
+  background: rgba(8, 13, 24, 0.78);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+
+.install-card-head {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  margin-bottom: 6px;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.48;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tod-dock {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
 }

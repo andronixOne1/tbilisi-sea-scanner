@@ -932,7 +932,9 @@
             ? 'Map: © OpenStreetMap'
             : baseMapMode === 'esri'
               ? 'Satellite & Labels: Esri'
-              : 'Satellite: NAPR Ultra-HD (maps.gov.ge)',
+              : baseMapMode === 'google'
+                ? 'Satellite & Labels: Google (Latest 2026)'
+                : 'Satellite: NAPR Ultra-HD (maps.gov.ge)',
           barPx + 44,
           h - 21
         );

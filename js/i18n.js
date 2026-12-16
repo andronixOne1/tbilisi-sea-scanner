@@ -170,7 +170,21 @@
       hist_wind_label: 'Wind km/h',
       col_mixed: 'Mixed',
       col_surface_temp: 'Temp °C',
-      col_do: 'DO mg/L'
+      col_do: 'DO mg/L',
+      btn_install_app: 'Install App',
+      install_app_title: 'Install as fullscreen mobile app without browser borders',
+      install_modal_title: 'Install as Fullscreen App',
+      install_modal_sub: 'Runs borderless without Safari/Chrome address bar & syncs water levels monthly',
+      install_status_browser: 'Running inside browser window — install to Home Screen for full-screen borderless mode.',
+      install_status_standalone: 'Running in borderless fullscreen app mode!',
+      btn_install_now: 'Install Fullscreen App Now',
+      ios_step_1: '1. Open this page in Apple Safari (Chrome/in-app browsers on iOS cannot launch fullscreen web apps).',
+      ios_step_2: '2. Tap the Share button (square with upward arrow ↑) in Safari toolbar.',
+      ios_step_3: '3. Scroll down and tap "Add to Home Screen", then tap Add.',
+      ios_step_4: '4. Open the new "Fish Scanner" icon from your Home Screen — it launches borderless fullscreen!',
+      and_step_1: '1. Tap "Install Fullscreen App Now" above if shown, or tap Chrome top-right ⋮ Menu.',
+      and_step_2: '2. Choose "Add to Home screen → Install app" (creates a standalone APK-like app).',
+      and_step_3: '3. Confirm Install to launch borderless full-screen directly from your app drawer.'
     },
     ru: {
       page_title: 'Tbilisi Sea Scanner — Карта глубин C-MAP и прогноз клёва',
@@ -334,7 +348,21 @@
       hist_wind_label: 'Ветер км/ч',
       col_mixed: 'Перемешано',
       col_surface_temp: 'Темп. °C',
-      col_do: 'O₂ мг/л'
+      col_do: 'O₂ мг/л',
+      btn_install_app: 'Установить',
+      install_app_title: 'Установить как полноэкранное мобильное приложение без рамок браузера',
+      install_modal_title: 'Установка приложения (Fullscreen)',
+      install_modal_sub: 'Запускается на весь экран без адресной строки Safari/Chrome + автообновление воды раз в месяц',
+      install_status_browser: 'Сейчас открыто в браузере — добавьте на экран «Домой» для запуска на весь экран без рамок.',
+      install_status_standalone: 'Запущено в полноэкранном режиме приложения без рамок!',
+      btn_install_now: 'Установить приложение сейчас',
+      ios_step_1: '1. Откройте сайт именно в Apple Safari (другие браузеры на iOS не поддерживают полноэкранный режим).',
+      ios_step_2: '2. Нажмите кнопку «Поделиться» (квадрат со стрелкой вверх ↑) на панели Safari.',
+      ios_step_3: '3. Пролистайте вниз и выберите «На экран «Домой»», затем нажмите «Добавить».',
+      ios_step_4: '4. Запустите иконку «Fish Scanner» с домашнего экрана — сайт откроется без рамок браузера!',
+      and_step_1: '1. Нажмите «Установить приложение сейчас» выше или откройте меню Chrome ⋮ справа сверху.',
+      and_step_2: '2. Выберите «Добавить на гл. экран → Установить приложение» (не обычный ярлык).',
+      and_step_3: '3. Подтвердите установку — иконка появится в меню приложений и откроется на весь экран.'
     },
     ka: {
       page_title: 'Tbilisi Sea Scanner — C-MAP სიღრმეებისა და თევზაობის პროგნოზის რუკა',
@@ -498,7 +526,21 @@
       hist_wind_label: 'ქარი კმ/სთ',
       col_mixed: 'შერეული',
       col_surface_temp: 'ტემპ. °C',
-      col_do: 'O₂ მგ/ლ'
+      col_do: 'O₂ მგ/ლ',
+      btn_install_app: 'აპის დაყენება',
+      install_app_title: 'დააყენეთ სრულეკრანიან მობილურ აპად ბრაუზერის ჩარჩოების გარეშე',
+      install_modal_title: 'სრულეკრანიანი აპის დაყენება',
+      install_modal_sub: 'იხსნება ბრაუზერის ჩარჩოს გარეშე Safari/Chrome-ში + წყლის დონის თვიური ავტოგანახლება',
+      install_status_browser: 'ახლა გახსნილია ბრაუზერში — დაამატეთ მთავარ ეკრანზე სრულეკრანიანი რეჟიმისთვის.',
+      install_status_standalone: 'გაშვებულია სრულეკრანიანი აპის რეჟიმში ჩარჩოების გარეშე!',
+      btn_install_now: 'სრულეკრანიანი აპის დაყენება',
+      ios_step_1: '1. გახსენით გვერდი Apple Safari-ში (iOS-ზე Chrome/შიდა ბრაუზერები ვერ ხსნიან სრულეკრანიან ვებ-აპს).',
+      ios_step_2: '2. დააჭირეთ Share ღილაკს (კვადრატი ისრით ზემოთ ↑) Safari-ის პანელზე.',
+      ios_step_3: '3. ჩამოსქროლეთ, აირჩიეთ „Add to Home Screen“ („მთავარ ეკრანზე დამატება“) და დააჭირეთ Add.',
+      ios_step_4: '4. გახსენით „Fish Scanner“ იკონა მთავარი ეკრანიდან — აპი გაიშვება ჩარჩოების გარეშე!',
+      and_step_1: '1. დააჭირეთ ზემოთ „სრულეკრანიანი აპის დაყენება“ ღილაკს ან Chrome-ის ზედა მარჯვენა ⋮ მენიუს.',
+      and_step_2: '2. აირჩიეთ „Add to Home screen → Install app“ (აპლიკაციის დაყენება).',
+      and_step_3: '3. დაადასტურეთ Install და გახსენით აპების მენიუდან სრულ ეკრანზე.'
     }
   };
 
@@ -719,7 +761,18 @@
     ['Post-spawn 0–29 cm Perch scatter across shallower weed margins, coves and wooden piers.', 'После нереста окунь 0–29 см рассредоточивается по мелководной траве, заливам и пирсам.'],
     ['Winter 30+ cm Perch school tightly on 8–15m humps; short bite windows around midday or twilight.', 'Зимой окунь 30+ см стоит плотными стаями на буграх 8–15 м с выходами днём и в сумерках.'],
     ['Winter 0–29 cm Perch hold along 4.5–9m shelf breaks & pier pilings; sharpest bites around midday light.', 'Зимой окунь 0–29 см держится у полок 4.5–9 м и свай пирсов, активнее в полуденный свет.'],
-    ['Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.', 'Избегает густой травы 15–50 м; держится обрывов, дамбы, бугров и чистого коридора 55–80 м за травой.']
+    ['Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.', 'Избегает густой травы 15–50 м; держится обрывов, дамбы, бугров и чистого коридора 55–80 м за травой.'],
+    ['All-Day Perch Feeding Active', 'Весь день: выход окуня'],
+    ['Midday Solar-Window Perch Shift', 'Полуденный сдвиг клёва окуня'],
+    ['diffused daytime lux & littoral warmth keep perch hunting beyond dawn/dusk.', 'рассеянный дневной свет и прогрев отмелей поддерживают клёв окуня вне рассвета и заката.'],
+    ['all-day overcast/chop perch feed', 'пасмурно/рябь — окунь кормится весь день'],
+    ['cold-water solar noon warmth', 'полуденный прогрев в холодной воде'],
+    ['cold-water midday solar perch peak', 'зимний/холодный полуденный пик окуня'],
+    ['all-day perch blitz', 'жор окуня весь день'],
+    ['midday solar window', 'полуденное окно'],
+    ['mild glare-softening turbidity', 'умеренная мутность убирает блики'],
+    ['pre-frontal pressure drop', 'предфронтальное падение давления'],
+    ['wind chop', 'ветровая рябь']
   ];
 
   const PHRASES_KA = [
@@ -1151,7 +1204,18 @@
     ['Post-spawn 0–29 cm Perch scatter across shallower weed margins, coves and wooden piers.', 'ქვირითობის შემდეგ 0–29 სმ ქორჭილა იშლება მეჩხერ ბალახში, ყურეებსა და პიერსებთან.'],
     ['Winter 30+ cm Perch school tightly on 8–15m humps; short bite windows around midday or twilight.', 'ზამთარში 30+ სმ ქორჭილა მჭიდროდ დგას 8–15 მ ბორცვებზე შუადღისა და ბინდის გამოსვლებით.'],
     ['Winter 0–29 cm Perch hold along 4.5–9m shelf breaks & pier pilings; sharpest bites around midday light.', 'ზამთარში 0–29 სმ ქორჭილა ჩერდება 4.5–9 მ თაროებზე და პიერსებთან, უკეთ იღებს შუადღეს.'],
-    ['Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.', 'ერიდება 15–50 მ ხშირ ბალახს; ირჩევს ქარიან კალთებს, დამბას, ბორცვებს და სუფთა 55–80 მ დერეფანს.']
+    ['Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.', 'ერიდება 15–50 მ ხშირ ბალახს; ირჩევს ქარიან კალთებს, დამბას, ბორცვებს და სუფთა 55–80 მ დერეფანს.'],
+    ['All-Day Perch Feeding Active', 'მთელი დღე: ქორჭილას კვება'],
+    ['Midday Solar-Window Perch Shift', 'შუადღის მზის ფანჯარა ქორჭილაზე'],
+    ['diffused daytime lux & littoral warmth keep perch hunting beyond dawn/dusk.', 'გაფანტული დღის შუქი და ნაპირის სითბო ქორჭილას განთიადისა და ბინდის გარეთაც ანადირებს.'],
+    ['all-day overcast/chop perch feed', 'ღრუბლიანობა/ტალღა — ქორჭილა მთელი დღე იკვებება'],
+    ['cold-water solar noon warmth', 'შუადღის სითბო ცივ წყალში'],
+    ['cold-water midday solar perch peak', 'ცივი წყლის შუადღის ქორჭილას პიკი'],
+    ['all-day perch blitz', 'მთელი დღის ქორჭილას კვება'],
+    ['midday solar window', 'შუადღის ფანჯარა'],
+    ['mild glare-softening turbidity', 'სუსტი სიმღვრივე არბილებს მზეს'],
+    ['pre-frontal pressure drop', 'ფრონტისწინა წნევის ვარდნა'],
+    ['wind chop', 'ქარის ტალღა']
   );
 
   function getLang() {

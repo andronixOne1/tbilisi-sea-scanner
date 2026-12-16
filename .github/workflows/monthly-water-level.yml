@@ -1,0 +1,35 @@
+name: Monthly Sentinel-2 Water-Level Sync
+
+on:
+  schedule:
+    # Runs at 06:00 UTC on the 1st of every month
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  monthly-water-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check latest low-cloud Sentinel-2 acquisitions and update waterLevelDate
+        run: node scripts/monthly-water-check.mjs --write
+      - name: Verify JS syntax
+        run: |
+          for f in js/*.js; do node --check "$f"; done
+      - name: Commit updated water-level sync dates if changed
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add js/tbilisi_data.js js/lakes_data.js
+            git commit -m "chore: monthly automated Sentinel-2 water-level date sync"
+            git push
+          else
+            echo "No newer clear Sentinel-2 water-level update needed."
+          fi

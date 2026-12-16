@@ -530,7 +530,11 @@
     }
 
     const baseDepthSnapshot = new Float32Array(depth);
+    const baseInsideSnapshot = new Uint8Array(inside);
+    const baseShoreDistSnapshot = new Float32Array(shoreDist);
     let customSonarCount = 0;
+    let appliedShoreShiftM = 0;
+    let appliedStageDeltaM = 0;
 
     function recomputeSlopes() {
       for (let r = 1; r < rows - 1; r++) {
@@ -600,6 +604,65 @@
       }
       recomputeSlopes();
       return customSonarCount;
+    }
+
+    // Apply monthly Sentinel-2 NDWI water-level stage / perimeter adjustment idempotently from baseline
+    function applyMonthlyWaterShift(shoreShiftM = 0, stageDeltaM = 0) {
+      const sShift = Number(shoreShiftM || 0);
+      const dShift = Number(stageDeltaM || 0);
+      if (Math.abs(sShift - appliedShoreShiftM) < 0.25 && Math.abs(dShift - appliedStageDeltaM) < 0.05) {
+        return false;
+      }
+      inside.set(baseInsideSnapshot);
+      depth.set(baseDepthSnapshot);
+      shoreDist.set(baseShoreDistSnapshot);
+      appliedShoreShiftM = sShift;
+      appliedStageDeltaM = dShift;
+
+      if (Math.abs(sShift) < 1.5 && Math.abs(dShift) < 0.12) {
+        recomputeSlopes();
+        return true;
+      }
+
+      const maxEdgeCheck = Math.abs(sShift) + Math.max(cellW, cellH);
+      for (let r = 0; r < rows; r++) {
+        const py = y1 - (r + 0.5) * cellH;
+        for (let c = 0; c < cols; c++) {
+          const idx = r * cols + c;
+          const baseIn = baseInsideSnapshot[idx];
+          if (sShift > 1.5) {
+            if (baseIn) {
+              shoreDist[idx] = baseShoreDistSnapshot[idx] + sShift;
+              depth[idx] = Math.min(maxDepthCap, Math.max(0.4, baseDepthSnapshot[idx] + dShift));
+            } else {
+              const px = x0 + (c + 0.5) * cellW;
+              // Fast AABB reject is handled by padM; nearestShore measures exact shore distance
+              const sh = nearestShore(px, py);
+              if (sh.dist <= sShift && sh.dist <= maxEdgeCheck) {
+                inside[idx] = 1;
+                const newSd = Math.max(0.5, sShift - sh.dist);
+                shoreDist[idx] = newSd;
+                depth[idx] = Math.max(0.35, Math.min(1.6, Math.abs(dShift) * (newSd / sShift) + 0.25));
+                shoreNx[idx] = sh.nx;
+                shoreNy[idx] = sh.ny;
+                hardBottom[idx] = Math.max(hardBottom[idx], 0.52);
+              }
+            }
+          } else if (sShift < -1.5 && baseIn) {
+            const dryBand = -sShift;
+            if (baseShoreDistSnapshot[idx] <= dryBand) {
+              inside[idx] = 0;
+              depth[idx] = 0;
+              shoreDist[idx] = 0;
+            } else {
+              shoreDist[idx] = Math.max(0.5, baseShoreDistSnapshot[idx] - dryBand);
+              depth[idx] = Math.max(0.35, baseDepthSnapshot[idx] + dShift);
+            }
+          }
+        }
+      }
+      recomputeSlopes();
+      return true;
     }
 
     // Trace upwind open-water fetch (meters) from any water point or shore segment along upwind unit vector (ux, uy)
@@ -803,6 +866,8 @@
       hardBottom, pierProximity, shoreNx, shoreNy, inflowWeight, nwCoolingWeight, basinFactor,
       baseTurbidity, sandyFloor,
       getCustomSonarCount: () => customSonarCount,
+      getWaterShift: () => ({ shoreShiftM: appliedShoreShiftM, stageDeltaM: appliedStageDeltaM }),
+      applyMonthlyWaterShift,
       blendSonarPoints,
       terrainElevationAt, upwindRidgeShelter,
       computeWaterFetchAt, smbWaveMetrics,

@@ -143,6 +143,7 @@
     }
 
     state.limno = window.TbilisiWeather.computeLimnologyModel(state.weatherData, targetIdx, ov, state.lakeConfig);
+    state.limno.sentinel2 = state.sentinel2 || null;
     state.cloudResult = window.TbilisiEcology.evaluateSpeciesCloudField(
       bath,
       state.limno,
@@ -415,12 +416,16 @@
       if (wlEl) {
         const cfg = state.lakeConfig || {};
         const baseDt = cfg.waterLevelDate || '2026-12-09';
-        const s2Dt = sat && sat.date ? sat.date : '';
+        const m = sat && sat.waterLevelMonthly ? sat.waterLevelMonthly : null;
+        const s2Dt = (m && m.calibratedDate) || (sat && sat.date) || '';
         const useS2 = s2Dt && s2Dt >= baseDt && satClearVal !== null;
         const syncDate = useS2 ? s2Dt : baseDt;
-        const srcTag = useS2 ? `S2 ${satClearVal}%` : (sat && sat.date ? `S2 ${sat.date.slice(5)} + Sat` : 'S2 + Sat');
+        const stageTag = m && Math.abs(m.stageDeltaM) >= 0.12 ? ` · ${m.stageDeltaM > 0 ? '+' : ''}${m.stageDeltaM}m` : '';
+        const autoWord = lang === 'ru' ? 'авто' : lang === 'ka' ? 'ავტო' : 'auto';
+        const srcTag = useS2 ? `S2 ${satClearVal}%${stageTag} · ${autoWord}` : (sat && sat.date ? `S2 ${sat.date.slice(5)} + Sat` : 'S2 + Sat');
         wlEl.textContent = `${syncDate} (${srcTag})`;
-        wlEl.title = `${cfg.waterLevelSource || 'Sentinel-2 Visible'} | Live S2: ${s2Dt || '--'}`;
+        const nextTip = m && m.nextAutoDate ? ` | Next 30d Auto: ${m.nextAutoDate}` : ' | 30d Auto Sync';
+        wlEl.title = `${cfg.waterLevelSource || 'Sentinel-2 Visible'} | Live S2: ${s2Dt || '--'}${nextTip}`;
       }
       const lunar = limno.lunar || {};
       const sprTitle = lang === 'ru' ? 'Родники и ручьи' : lang === 'ka' ? 'წყაროები და ნაკადულები' : 'Springs &amp; Creeks';
@@ -549,11 +554,17 @@
     const reqLakeId = state.lakeId;
     const lakeCfg = state.lakeConfig;
     try {
-      const sat = await window.TbilisiWeather.fetchLatestSentinel2(lakeCfg.bounds, reqLakeId);
+      const sat = await window.TbilisiWeather.fetchLatestSentinel2(lakeCfg.bounds, reqLakeId, lakeCfg);
       if (sat) {
         state.sentinel2Cache[reqLakeId] = sat;
         if (state.lakeId === reqLakeId) {
           state.sentinel2 = sat;
+          if (sat.waterLevelMonthly && typeof bath.applyMonthlyWaterShift === 'function') {
+            const m = sat.waterLevelMonthly;
+            if (bath.applyMonthlyWaterShift(m.shoreShiftM || 0, m.stageDeltaM || 0)) {
+              renderer.refreshBathymetry();
+            }
+          }
           recomputeModel();
         }
       }
@@ -644,6 +655,12 @@
     applyLakeMetadataUI();
 
     state.sentinel2 = state.sentinel2Cache[newLakeId] || null;
+    if (state.sentinel2 && state.sentinel2.waterLevelMonthly && typeof bath.applyMonthlyWaterShift === 'function') {
+      const m = state.sentinel2.waterLevelMonthly;
+      if (bath.applyMonthlyWaterShift(m.shoreShiftM || 0, m.stageDeltaM || 0)) {
+        renderer.refreshBathymetry();
+      }
+    }
     if (state.weatherCache[newLakeId]) {
       state.weatherData = state.weatherCache[newLakeId];
       recomputeModel();
@@ -1405,5 +1422,86 @@
   syncLiveWeather();
   syncSentinel2();
   setInterval(syncLiveWeather, 15 * 60 * 1000); // auto-update every 15 min
+  setInterval(syncSentinel2, 12 * 3600 * 1000); // periodic Sentinel-2 & monthly water-level auto check
+
+  // PWA Service Worker & Mobile Borderless Fullscreen Install Prompt (Android & iOS)
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js?v=15').catch(() => {});
+  }
+  const installModal = document.getElementById('installAppModal');
+  const btnInstallApp = document.getElementById('btnInstallApp');
+  const btnCloseInstallModal = document.getElementById('btnCloseInstallModal');
+  const installNativeBox = document.getElementById('installNativeBox');
+  const btnTriggerNativeInstall = document.getElementById('btnTriggerNativeInstall');
+  const installStatusBanner = document.getElementById('installStatusBanner');
+  let deferredInstallPrompt = null;
+
+  function isStandaloneMode() {
+    return window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      window.navigator.standalone === true;
+  }
+
+  function syncInstallUI() {
+    const inApp = isStandaloneMode();
+    if (btnInstallApp) btnInstallApp.style.display = inApp ? 'none' : 'inline-flex';
+    if (installStatusBanner) {
+      installStatusBanner.classList.toggle('installed', inApp);
+      installStatusBanner.setAttribute('data-i18n', inApp ? 'install_status_standalone' : 'install_status_browser');
+      installStatusBanner.textContent = tr(inApp ? 'install_status_standalone' : 'install_status_browser');
+    }
+    if (installNativeBox) {
+      installNativeBox.style.display = (!inApp && deferredInstallPrompt) ? 'block' : 'none';
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    syncInstallUI();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    if (installModal) installModal.classList.remove('open');
+    syncInstallUI();
+  });
+
+  async function triggerNativeInstallOrOpenModal() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      try {
+        await deferredInstallPrompt.userChoice;
+      } catch (_) {}
+      deferredInstallPrompt = null;
+      syncInstallUI();
+      return;
+    }
+    if (installModal) {
+      syncInstallUI();
+      installModal.classList.add('open');
+      installModal.setAttribute('aria-hidden', 'false');
+    }
+  }
+
+  if (btnInstallApp) {
+    btnInstallApp.addEventListener('click', triggerNativeInstallOrOpenModal);
+  }
+  if (btnTriggerNativeInstall) {
+    btnTriggerNativeInstall.addEventListener('click', triggerNativeInstallOrOpenModal);
+  }
+  if (btnCloseInstallModal && installModal) {
+    btnCloseInstallModal.addEventListener('click', () => {
+      installModal.classList.remove('open');
+      installModal.setAttribute('aria-hidden', 'true');
+    });
+    installModal.addEventListener('click', (e) => {
+      if (e.target === installModal) {
+        installModal.classList.remove('open');
+        installModal.setAttribute('aria-hidden', 'true');
+      }
+    });
+  }
+  syncInstallUI();
   requestAnimationFrame(animate);
 })();

@@ -263,7 +263,9 @@
       const startH = Number(log.startHour ?? 6);
       const endH = Number(log.endHour ?? 19);
       const inHour = hourInLogRange(hr, startH, endH);
-      const hrW = inHour ? 1.0 : 0.25;
+      const isMiddayLog = startH >= 9 && endH <= 16;
+      const isMiddayNow = hr >= 9.5 && hr <= 16.25;
+      const hrW = inHour ? ((isMiddayLog && isMiddayNow) ? 1.35 : 1.0) : 0.25;
 
       // Water condition similarity (calm/ripple/windy/inflow/turnover/stratified)
       let condW = 0.6;
@@ -284,6 +286,46 @@
     if (weightTotal <= 0) return { delta: 0, matchedCount: 0 };
     const delta = Math.round(Math.max(-14, Math.min(16, weightedSum / Math.max(1, weightTotal))));
     return { delta, matchedCount };
+  }
+
+  function computePerchMiddayExtend(limno, light) {
+    const cloud = limno.liveCloud ?? 0;
+    const wind = limno.liveWindSpeed ?? 0;
+    const runoff = limno.runoffIndex ?? 0;
+    const surge = limno.inflowSurge ?? 0;
+    const dp12 = limno.pressureDelta12h ?? 0;
+    const tSurf = limno.estSurfTemp ?? 12;
+    const satTurb = limno.sentinel2 && typeof limno.sentinel2.ndtiMean === 'number' ? limno.sentinel2.ndtiMean : 0.22;
+
+    // 1. Cloud & wave-chop optical diffusion: brings harsh noon light down into perch's optimal 10-300 lx foraging band
+    const cloudTerm = cloud >= 75 ? 0.56 : cloud >= 55 ? 0.42 : cloud >= 38 ? 0.20 : 0;
+    const chopTerm = (wind >= 8 && wind <= 24) ? 0.30 : (wind >= 5 && wind <= 28) ? 0.16 : 0;
+    // 2. Moderate turbidity / inflow stain shields daytime glare without blinding perch (Diehl 1988; Radke & Eckmann 1996)
+    const stainBand = Math.max(runoff, satTurb * 0.85);
+    const stainTerm = (stainBand >= 0.20 && stainBand <= 0.68) ? 0.24 : (surge >= 0.25 && stainBand <= 0.72) ? 0.20 : 0;
+    // 3. Cold-water thermal compression: at <=10.2C dawn/dusk are too cold & dim, compressing active feeding to solar noon (Jacobsen et al. 2002)
+    const coldMiddayTerm = (tSurf <= 10.2 && light.afternoonWarmth >= 0.28)
+      ? (0.28 + light.afternoonWarmth * 0.26)
+      : (tSurf <= 13.5 && light.afternoonWarmth >= 0.45 && (cloud >= 45 || wind >= 8)) ? 0.16 : 0;
+    // 4. Pre-frontal falling pressure triggers continuous daytime bait herding
+    const preFrontTerm = dp12 <= -0.9 ? 0.22 : dp12 <= -0.3 ? 0.08 : 0;
+
+    const strength = clamp01(cloudTerm + chopTerm + stainTerm + coldMiddayTerm + preFrontTerm);
+    const drivers = [];
+    if (cloudTerm >= 0.40) drivers.push(`${Math.round(cloud)}% overcast`);
+    if (chopTerm >= 0.25) drivers.push(`${Math.round(wind)} km/h wind chop`);
+    if (stainTerm >= 0.18) drivers.push('mild glare-softening turbidity');
+    if (coldMiddayTerm >= 0.24) drivers.push(`cold-water solar noon warmth (${tSurf.toFixed(1)}°C)`);
+    if (preFrontTerm >= 0.18) drivers.push('pre-frontal pressure drop');
+
+    let mode = 'standard';
+    if (strength >= 0.52 && (cloudTerm >= 0.35 || chopTerm >= 0.25 || preFrontTerm >= 0.18 || stainTerm >= 0.18)) {
+      mode = 'all_day';
+    } else if (coldMiddayTerm >= 0.26 || (strength >= 0.44 && light.afternoonWarmth >= 0.35)) {
+      mode = 'midday_peak';
+    }
+
+    return { strength: Number(strength.toFixed(2)), mode, drivers };
   }
 
   function computeActivityAndSpawning(limno, speciesId, light, fieldLogs = []) {
@@ -398,20 +440,35 @@
     if (limno.regime === 'winter') score -= 12;
     else if (limno.regime.includes('turnover')) score += 10;
 
-    // Diurnal window + light sensitivity
+    // Diurnal window + light sensitivity (including Perch Midday / All-Day Optical & Thermal Shift)
+    const perchMidday = isPerch ? computePerchMiddayExtend(limno, light) : { strength: 0, mode: 'standard', drivers: [] };
     if (sp === 'zander') {
       if (light.isTwilight || light.isNight) score += 16;
       else if (light.phase === 'bright') score -= 16;
       else if (light.phase === 'overcast') score += 5;
     } else if (isBigPerch) {
-      if (light.isTwilight) score += 17;
-      else if (light.isNight) score -= 20;
-      else if (light.phase === 'overcast') score += 6;
+      if (light.isTwilight) {
+        score += (perchMidday.mode === 'all_day' || perchMidday.mode === 'midday_peak') ? 13 : 17;
+      } else if (light.isNight) {
+        score -= 20;
+      } else {
+        if (light.phase === 'overcast') score += 7;
+        if (perchMidday.strength >= 0.36) {
+          score += Math.round(perchMidday.strength * 14);
+        }
+      }
     } else if (isSmallPerch) {
-      if (light.isTwilight) score += 13;
-      else if (light.isNight) score -= 24;
-      else if (light.phase === 'overcast') score += 5;
-      else if (light.afternoonWarmth > 0.5) score += 4;
+      if (light.isTwilight) {
+        score += (perchMidday.mode === 'all_day' || perchMidday.mode === 'midday_peak') ? 11 : 13;
+      } else if (light.isNight) {
+        score -= 24;
+      } else {
+        if (light.phase === 'overcast') score += 6;
+        if (light.afternoonWarmth > 0.5) score += 4;
+        if (perchMidday.strength >= 0.36) {
+          score += Math.round(perchMidday.strength * 13);
+        }
+      }
     } else {
       if (light.isTwilight) score += 13;
       else if (light.isNight) score -= 14;
@@ -442,8 +499,11 @@
     if (inflowSurge >= 0.25) {
       score += isPerch && (limno.runoffIndex || 0) > 0.65 ? -3 : Math.min(6, Math.round(inflowSurge * 5));
     }
-    if ((limno.runoffIndex || 0) > 0.55) {
-      score += sp === 'zander' ? 5 : isBigPerch ? -7 : isSmallPerch ? -4 : 1;
+    if ((limno.runoffIndex || 0) > 0.72) {
+      score += sp === 'zander' ? 4 : isBigPerch ? -6 : isSmallPerch ? -4 : 1;
+    } else if ((limno.runoffIndex || 0) > 0.42 && (limno.runoffIndex || 0) <= 0.72) {
+      // Moderate turbid stain shields daytime glare and promotes extended perch foraging (Diehl 1988)
+      score += sp === 'zander' ? 5 : isPerch ? 3 : 1;
     }
     const lunar = limno.lunar;
     if (lunar) {
@@ -511,6 +571,13 @@
       reasons.push(`${lunar.solunarWindow} (${lunar.phaseName} ${lunar.illuminationPct}%).`);
     }
 
+    if (isPerch && !light.isNight && perchMidday.mode !== 'standard' && perchMidday.drivers.length > 0) {
+      const modePrefix = perchMidday.mode === 'all_day'
+        ? 'All-Day Perch Feeding Active'
+        : 'Midday Solar-Window Perch Shift';
+      reasons.push(`${modePrefix} (${perchMidday.drivers.join(' + ')}): diffused daytime lux & littoral warmth keep perch hunting beyond dawn/dusk.`);
+    }
+
     let cadenceAdvice = '';
     if (score <= 42) {
       if (isSmallPerch) {
@@ -539,6 +606,7 @@
       spawningPhase,
       spawningCode,
       spawningNote,
+      perchMidday,
       fieldLogDelta: logCal.delta,
       fieldLogCount: logCal.matchedCount,
       weatherRationale: reasons.join(' '),
@@ -670,6 +738,12 @@
       const isTgtBigPerch = targetSp === 'big_perch';
       const isTgtSmallPerch = targetSp === 'small_perch';
       const optLimit = isTgtBigPerch ? 10.5 : isTgtSmallPerch ? 6.8 : targetSp === 'zander' ? 11.5 : 8.5;
+      const targetMidExt = (isTgtBigPerch || isTgtSmallPerch)
+        ? (targetAct.perchMidday || computePerchMiddayExtend(limno, light))
+        : { strength: 0, mode: 'standard', drivers: [] };
+      const perchDayActivityPush = !light.isNight && targetMidExt.strength >= 0.42
+        ? Math.min(0.86, Math.max(light.lowLightScore, 0.46 + targetMidExt.strength * 0.44))
+        : light.lowLightScore;
 
       for (let i = 0; i < total; i++) {
         if (!inside[i]) continue;
@@ -770,51 +844,51 @@
             const stemExclusion = 1.0 - Math.max(0, reed - 0.55) * 0.62;
             const twilightMargin = gauss(d, 2.1, 0.78) * (0.36 + 0.54 * we + 0.34 * hb + 0.36 * pier + 0.22 * inf);
             const openBowl = gauss(d, isTurtle ? 2.9 : 3.2, 0.92) * (0.42 + 0.52 * hb + 0.32 * sl + 0.26 * we + 0.24 * pier);
-            const tWeight = light.isTwilight ? 0.78 : light.isNight ? 0.18 : light.lowLightScore * 0.56;
+            const tWeight = light.isTwilight ? 0.78 : light.isNight ? 0.18 : perchDayActivityPush * 0.68;
             score = (tWeight * twilightMargin + (1 - tWeight * 0.65) * openBowl) * stemExclusion * (1 + 0.22 * windw * windActive);
           } else if (isBazaleti) {
             const stemExclusion = 1.0 - Math.max(0, reed - 0.52) * 0.58;
             const outerReedDrop = gauss(d, 3.0, 1.15) * (0.35 + 0.58 * we + 0.38 * hb + 0.42 * pier + 0.22 * coverPocketScore);
             const centralBowlDrop = gauss(d, limno.regime === 'winter' ? 5.6 : 4.9, 1.45) * (0.34 + 0.56 * hb + 0.38 * sl + 0.22 * pier);
-            const tWeight = light.isTwilight ? 0.86 : light.isNight ? 0.22 : light.lowLightScore * 0.64;
+            const tWeight = light.isTwilight ? 0.86 : light.isNight ? 0.22 : perchDayActivityPush * 0.72;
             score = (tWeight * outerReedDrop + (1 - tWeight * 0.66) * centralBowlDrop) * stemExclusion * (1 + 0.24 * windw * windActive);
           } else if (isAlgeti) {
             const shallowPoint = gauss(d, 5.4, 2.6) * (0.34 + 0.50 * hb + 0.48 * we + 0.22 * coverPocketScore + 0.36 * sl + 0.30 * inf);
             const deepPoint = gauss(d, 11.6, 3.6) * (0.34 + 0.62 * hb + 0.40 * sl + 0.16 * we);
-            const tWeight = light.isTwilight ? 0.88 : light.isNight ? 0.20 : light.lowLightScore * 0.68;
+            const tWeight = light.isTwilight ? 0.88 : light.isNight ? 0.20 : perchDayActivityPush * 0.76;
             score = (tWeight * shallowPoint + (1 - tWeight * 0.68) * deepPoint) * (1 + 0.24 * windw * windActive);
           } else if (limno.regime === 'winter') {
             const twilightWall = gauss(d, 7.2, 2.5) * (0.30 + 0.64 * we + 0.25 * inf);
             const deepHumps = gauss(d, 12.2, 3.4) * (0.32 + 0.58 * hb + 0.38 * sl + 0.20 * leew * harshWind);
-            const tWeight = light.isTwilight ? 0.75 : light.isNight ? 0.12 : 0.24;
+            const tWeight = light.isTwilight ? 0.75 : light.isNight ? 0.12 : Math.max(0.24, perchDayActivityPush * 0.68);
             score = tWeight * twilightWall + (1 - tWeight * 0.65) * deepHumps;
           } else {
             const shallowWeedWall = gauss(d, 4.8, 2.1) * (0.34 + 0.74 * we + 0.20 * coverPocketScore + 0.26 * inf);
             const middayHumps = gauss(d, 9.8, 2.6) * (0.32 + 0.60 * hb + 0.36 * sl + 0.18 * we);
-            const activeWall = light.isTwilight ? 0.96 : light.isNight ? 0.25 : light.lowLightScore * 0.76;
+            const activeWall = light.isTwilight ? 0.96 : light.isNight ? 0.25 : perchDayActivityPush * 0.80;
             score = (activeWall * shallowWeedWall + (1 - activeWall * 0.72) * middayHumps) * (1 + 0.24 * windw * windActive);
           }
         } else if (isTgtSmallPerch) {
           // 0-29 cm Perch: favor littoral pier pilings, shallower weedbeds, reed fringes & sheltered coves
           if (isShallow) {
             const pierRefuge = 0.28 + 0.62 * pier + 0.48 * Math.max(we, wd * 0.8) + 0.22 * reed * 0.7 + 0.28 * hb + 0.22 * inf;
-            const targetZ = light.isTwilight ? 1.5 : light.isNight ? 2.1 : 2.0;
+            const targetZ = light.isTwilight ? 1.5 : light.isNight ? 2.1 : (targetMidExt.strength >= 0.45 ? 1.7 : 2.0);
             const depthBand = gauss(d, targetZ, 0.85);
             score = depthBand * pierRefuge * (1 + 0.16 * windw * windActive);
           } else if (isBazaleti) {
             const pierShelf = gauss(d, 2.1, 1.05) * (0.30 + 0.68 * pier + 0.50 * Math.max(we, wd * 0.82) + 0.24 * hb);
             const midShelf = gauss(d, 3.5, 1.25) * (0.28 + 0.44 * we + 0.38 * hb + 0.34 * pier);
-            const tWeight = light.isTwilight ? 0.82 : light.lowLightScore * 0.60;
+            const tWeight = light.isTwilight ? 0.82 : perchDayActivityPush * 0.68;
             score = (tWeight * pierShelf + (1 - tWeight * 0.58) * midShelf) * (1 + 0.18 * windw * windActive);
           } else if (isAlgeti) {
             const shallowCove = gauss(d, 3.2, 1.9) * (0.30 + 0.56 * we + 0.48 * wd + 0.34 * hb + 0.30 * inf);
             const ledgeHold = gauss(d, 6.8, 2.6) * (0.28 + 0.50 * hb + 0.34 * sl + 0.26 * we);
-            const tWeight = light.isTwilight ? 0.82 : light.lowLightScore * 0.62;
+            const tWeight = light.isTwilight ? 0.82 : perchDayActivityPush * 0.72;
             score = (tWeight * shallowCove + (1 - tWeight * 0.6) * ledgeHold) * (1 + 0.18 * windw * windActive);
           } else {
             const shallowCov = gauss(d, limno.regime === 'winter' ? 5.2 : 3.2, 1.8) * (0.32 + 0.64 * we + 0.46 * wd + 0.22 * coverPocketScore + 0.26 * inf);
             const midDrop = gauss(d, limno.regime === 'winter' ? 8.2 : 6.4, 2.3) * (0.30 + 0.50 * hb + 0.34 * sl + 0.24 * we);
-            const tWeight = light.isTwilight ? 0.88 : light.isNight ? 0.24 : light.lowLightScore * 0.68;
+            const tWeight = light.isTwilight ? 0.88 : light.isNight ? 0.24 : perchDayActivityPush * 0.74;
             score = (tWeight * shallowCov + (1 - tWeight * 0.62) * midDrop) * (1 + 0.18 * windw * windActive);
           }
         } else if (targetSp === 'zander') {
@@ -1737,14 +1811,15 @@
       }
     }
 
-    // Expand contiguous good span around anchor (within 6 pts of anchor score, max 4h)
+    // Expand contiguous good span around anchor (longer span if all-day perch bite)
+    const maxHalfSpan = (speciesId === 'big_perch' || speciesId === 'small_perch') && anchor.act.perchMidday && anchor.act.perchMidday.mode === 'all_day' ? 4 : 2;
     const pos = samples.indexOf(anchor);
     let startPos = pos;
     let endPos = pos;
-    while (startPos > 0 && (pos - startPos) < 2 && samples[startPos - 1].act.activityScore >= anchor.act.activityScore - 6) {
+    while (startPos > 0 && (pos - startPos) < maxHalfSpan && samples[startPos - 1].act.activityScore >= anchor.act.activityScore - 6) {
       startPos--;
     }
-    while (endPos < samples.length - 1 && (endPos - pos) < 2 && samples[endPos + 1].act.activityScore >= anchor.act.activityScore - 6) {
+    while (endPos < samples.length - 1 && (endPos - pos) < maxHalfSpan && samples[endPos + 1].act.activityScore >= anchor.act.activityScore - 6) {
       endPos++;
     }
 
@@ -1756,6 +1831,11 @@
     const fmtH = (d) => `${String(d.getHours()).padStart(2, '0')}:00`;
 
     const reasons = [];
+    if (anchor.act.perchMidday && anchor.act.perchMidday.mode === 'all_day') {
+      reasons.push('all-day overcast/chop perch feed');
+    } else if (anchor.act.perchMidday && anchor.act.perchMidday.mode === 'midday_peak') {
+      reasons.push('cold-water midday solar perch peak');
+    }
     if (anchor.limno.weatherVolatilityScore < 40) reasons.push(`weather stabilizes (${anchor.limno.weatherVolatilityScore}/100 volatility)`);
     if (anchor.limno.frontalState === 'pre_frontal') reasons.push(`falling barometer (${anchor.limno.pressureDelta12h} hPa/12h)`);
     if (anchor.light.isTwilight) reasons.push(anchor.light.label.toLowerCase());
@@ -1859,6 +1939,8 @@
         : dObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
       const reasons = [];
+      if (primary.act.perchMidday && primary.act.perchMidday.mode === 'all_day') reasons.push('all-day perch blitz');
+      else if (primary.act.perchMidday && primary.act.perchMidday.mode === 'midday_peak') reasons.push('midday solar window');
       if (primary.limno.frontalState === 'pre_frontal') reasons.push('falling pressure');
       else if (primary.limno.frontalState === 'post_frontal') reasons.push('post-front high pressure');
       else if (primary.limno.weatherVolatilityScore < 38) reasons.push('stable weather');

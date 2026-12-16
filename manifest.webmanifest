@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "Tbilisi Lakes Fish Scanner",
+  "short_name": "Fish Scanner",
+  "description": "Live C-MAP & Deeper bathymetry, Sentinel-2 monthly water clarity & predator forecast for Tbilisi Sea, Lisi, Turtle, Bazaleti & Algeti.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

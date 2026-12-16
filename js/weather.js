@@ -270,14 +270,33 @@
     return [easting, northing];
   }
 
-  // Live 10m Sentinel-2 L2A Water Clarity (NDTI), Chlorophyll (NDCI) & Per-Lake Visible Water Scan via AWS Earth Search + geotiff.js
-  async function fetchLatestSentinel2(bounds, lakeId = 'tbilisi_sea') {
-    const CACHE_KEY = `tbilisi_sentinel2_cache_${lakeId}_v2`;
+  function computeShorelineAreaFraction(shoreline, bounds) {
+    if (!Array.isArray(shoreline) || shoreline.length < 3 || !bounds) return null;
+    let area2 = 0;
+    const n = shoreline.length;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      area2 += shoreline[j][0] * shoreline[i][1] - shoreline[i][0] * shoreline[j][1];
+    }
+    const polyArea = Math.abs(area2) * 0.5;
+    const bboxArea = Math.max(1e-9, (bounds.maxLon - bounds.minLon) * (bounds.maxLat - bounds.minLat));
+    return Math.max(0.05, Math.min(0.95, polyArea / bboxArea));
+  }
+
+  // Live 10m Sentinel-2 L2A Water Clarity (NDTI), Chlorophyll (NDCI) & Automatic Monthly NDWI Water-Level Sync via AWS Earth Search + geotiff.js
+  async function fetchLatestSentinel2(bounds, lakeId = 'tbilisi_sea', lakeConfig = null) {
+    const CACHE_KEY = `tbilisi_sentinel2_cache_${lakeId}_v3`;
+    const MONTHLY_KEY = `tbilisi_wl_monthly_${lakeId}_v1`;
+    let prevMonthly = null;
+    try {
+      const mRaw = localStorage.getItem(MONTHLY_KEY);
+      if (mRaw) prevMonthly = JSON.parse(mRaw);
+    } catch (_) {}
     try {
       const cachedRaw = localStorage.getItem(CACHE_KEY);
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw);
         if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < 12 * 3600 * 1000 && Array.isArray(cached.ndtiGrid)) {
+          if (!cached.waterLevelMonthly && prevMonthly) cached.waterLevelMonthly = prevMonthly;
           return cached;
         }
       }
@@ -384,17 +403,19 @@
       };
     }
 
-    const [b03, b04, b05, scl] = await Promise.all([
+    const [b03, b04, b05, scl, b08] = await Promise.all([
       readAssetWindow(feat.assets.green),
       readAssetWindow(feat.assets.red),
       readAssetWindow(feat.assets.rededge1),
-      readAssetWindow(feat.assets.scl)
+      readAssetWindow(feat.assets.scl),
+      feat.assets.nir ? readAssetWindow(feat.assets.nir).catch(() => null) : Promise.resolve(null)
     ]);
 
     const total = outCols * outRows;
     const ndtiGrid = new Array(total).fill(null);
     const ndciGrid = new Array(total).fill(null);
     let waterPx = 0;
+    let ndwiWaterPx = 0;
     let clearPx = 0;
     let validPx = 0;
     let ndtiSum = 0;
@@ -402,12 +423,18 @@
 
     for (let i = 0; i < total; i++) {
       const c = scl[i];
+      const isClear = c !== 0 && c !== 8 && c !== 9 && c !== 10;
       if (c !== 0) {
         validPx++;
-        if (c !== 8 && c !== 9 && c !== 10) clearPx++;
+        if (isClear) clearPx++;
+      }
+      const g = b03[i];
+      const nirVal = b08 ? b08[i] : null;
+      const ndwi = (nirVal != null && (g + nirVal) > 0) ? (g - nirVal) / (g + nirVal) : null;
+      if (isClear && (c === 6 || (ndwi !== null && ndwi > 0.02))) {
+        ndwiWaterPx++;
       }
       if (c !== 6) continue;
-      const g = b03[i];
       const r = b04[i];
       const re = b05[i];
       if (g + r <= 0 || re + r <= 0) continue;
@@ -423,6 +450,43 @@
     }
 
     const lakeClearPct = chosenLakeClearPct ?? (validPx > 0 ? Math.round((clearPx / validPx) * 100) : Math.round(100 - cloudCover));
+
+    // Automatic Monthly Water-Level Calibration (30-day cycle via Sentinel-2 10m NDWI + SCL vs baseline polygon area)
+    let waterLevelMonthly = prevMonthly;
+    const curMonthKey = new Date().toISOString().slice(0, 7);
+    const monthlyDue = !prevMonthly || !prevMonthly.checkedAt ||
+      (Date.now() - prevMonthly.checkedAt) >= 30 * 86400 * 1000 ||
+      prevMonthly.monthKey !== curMonthKey ||
+      acqDate > (prevMonthly.calibratedDate || '');
+
+    if (monthlyDue && lakeClearPct >= 72 && clearPx >= 120) {
+      const satWaterFrac = ndwiWaterPx / Math.max(1, clearPx);
+      const basePolyFrac = lakeConfig ? computeShorelineAreaFraction(lakeConfig.shoreline, bounds) : null;
+      let shoreShiftM = 0;
+      let stageDeltaM = 0;
+      if (basePolyFrac && basePolyFrac > 0.08) {
+        const relAreaDiff = (satWaterFrac - basePolyFrac) / basePolyFrac;
+        // Deadband of +-6% avoids noise; larger sustained changes adjust shore boundary (-10..+10m) & depth (-1.2..+1.2m)
+        if (Math.abs(relAreaDiff) >= 0.06) {
+          shoreShiftM = Number(Math.max(-10, Math.min(10, relAreaDiff * 24)).toFixed(1));
+          stageDeltaM = Number(Math.max(-1.2, Math.min(1.2, relAreaDiff * 3.0)).toFixed(2));
+        }
+      }
+      waterLevelMonthly = {
+        calibratedDate: acqDate,
+        checkedAt: Date.now(),
+        nextAutoDate: new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10),
+        monthKey: curMonthKey,
+        lakeClearPct,
+        ndwiWaterPct: Math.round(satWaterFrac * 100),
+        shoreShiftM,
+        stageDeltaM
+      };
+      try {
+        localStorage.setItem(MONTHLY_KEY, JSON.stringify(waterLevelMonthly));
+      } catch (_) {}
+    }
+
     const payload = {
       isLive: true,
       hasRaster: waterPx >= 18,
@@ -440,7 +504,8 @@
       ndtiMean: waterPx ? Number((ndtiSum / waterPx).toFixed(3)) : null,
       ndciMean: waterPx ? Number((ndciSum / waterPx).toFixed(3)) : null,
       ndtiGrid,
-      ndciGrid
+      ndciGrid,
+      waterLevelMonthly
     };
 
     if (payload.hasRaster) {

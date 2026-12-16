@@ -1,6 +1,176 @@
 // Live Open-Meteo weather fetcher (30-day history + forecast) & limnological water temp / thermocline model
 (function (global) {
   const STATION_CENTER = { lat: 41.744, lon: 44.852 };
+  const CONSENSUS_MODELS = [
+    { key: 'ecmwf_ifs', label: 'ECMWF' },
+    { key: 'icon_eu', label: 'ICON-EU' },
+    { key: 'ukmo_seamless', label: 'UKMO' }
+  ];
+
+  function circularAngleDiff(a, b) {
+    return Math.abs((((a - b) % 360) + 540) % 360 - 180);
+  }
+
+  function meanAngleDeg(degA, degB) {
+    const rA = (degA * Math.PI) / 180;
+    const rB = (degB * Math.PI) / 180;
+    const deg = (Math.atan2(Math.sin(rA) + Math.sin(rB), Math.cos(rA) + Math.cos(rB)) * 180) / Math.PI;
+    return (deg + 360) % 360;
+  }
+
+  function blendOptScalar(a, b, fallback = null) {
+    if (a != null && b != null) return (a + b) * 0.5;
+    if (a != null) return a;
+    if (b != null) return b;
+    return fallback;
+  }
+
+  function modelPairDistance(mA, mB) {
+    let sumSq = 0;
+    let wCnt = 0;
+    if (mA.temp != null && mB.temp != null) {
+      sumSq += Math.pow((mA.temp - mB.temp) / 2.2, 2);
+      wCnt += 1;
+    }
+    if (mA.wind != null && mB.wind != null) {
+      sumSq += Math.pow((mA.wind - mB.wind) / 4.5, 2);
+      wCnt += 1;
+    }
+    if (mA.dir != null && mB.dir != null) {
+      const avgW = ((mA.wind ?? 0) + (mB.wind ?? 0)) * 0.5;
+      const wWt = avgW >= 6 ? 0.85 : avgW >= 3 ? 0.35 : 0.08;
+      sumSq += wWt * Math.pow(circularAngleDiff(mA.dir, mB.dir) / 60, 2);
+      wCnt += wWt;
+    }
+    if (mA.cloud != null && mB.cloud != null) {
+      sumSq += Math.pow((mA.cloud - mB.cloud) / 24, 2);
+      wCnt += 1;
+    }
+    if (mA.pressure != null && mB.pressure != null) {
+      sumSq += Math.pow((mA.pressure - mB.pressure) / 2.0, 2);
+      wCnt += 1;
+    }
+    if (mA.precip != null && mB.precip != null) {
+      const rainMismatch = ((mA.precip >= 0.3) !== (mB.precip >= 0.3)) ? 0.65 : 0;
+      sumSq += Math.pow(Math.abs(mA.precip - mB.precip) / 1.0 + rainMismatch, 2);
+      wCnt += 0.9;
+    }
+    return wCnt > 0 ? Math.sqrt(sumSq / wCnt) : 99;
+  }
+
+  // Per-hour 2-of-3 closest-pair consensus blender across ECMWF IFS, DWD ICON-EU & UKMO
+  function buildThreeModelConsensusHourly(rawH, includeDetails = true) {
+    const times = rawH.time || [];
+    const len = times.length;
+    const out = {
+      time: times,
+      temperature_2m: new Array(len),
+      wind_speed_10m: new Array(len),
+      wind_direction_10m: new Array(len),
+      shortwave_radiation: new Array(len),
+      cloud_cover: new Array(len),
+      surface_pressure: new Array(len),
+      precipitation: new Array(len),
+      soil_moisture_0_to_7cm: new Array(len),
+      _consensus: includeDetails ? new Array(len) : null
+    };
+
+    for (let i = 0; i < len; i++) {
+      const snaps = [];
+      for (const m of CONSENSUS_MODELS) {
+        const suf = `_${m.key}`;
+        const t = (rawH[`temperature_2m${suf}`] || rawH.temperature_2m || [])[i];
+        const w = (rawH[`wind_speed_10m${suf}`] || rawH.wind_speed_10m || [])[i];
+        const d = (rawH[`wind_direction_10m${suf}`] || rawH.wind_direction_10m || [])[i];
+        const rad = (rawH[`shortwave_radiation${suf}`] || rawH.shortwave_radiation || [])[i];
+        const cld = (rawH[`cloud_cover${suf}`] || rawH.cloud_cover || [])[i];
+        const prs = (rawH[`surface_pressure${suf}`] || rawH.surface_pressure || [])[i];
+        const prc = (rawH[`precipitation${suf}`] || rawH.precipitation || [])[i];
+        const soil = (rawH[`soil_moisture_0_to_7cm${suf}`] || rawH.soil_moisture_0_to_7cm || [])[i];
+        if (t != null && w != null) {
+          snaps.push({ key: m.key, label: m.label, temp: t, wind: w, dir: d ?? 0, rad, cloud: cld, pressure: prs, precip: prc, soil });
+        }
+      }
+
+      if (snaps.length === 0) {
+        out.temperature_2m[i] = 8;
+        out.wind_speed_10m[i] = 6;
+        out.wind_direction_10m[i] = 315;
+        out.shortwave_radiation[i] = 0;
+        out.cloud_cover[i] = 50;
+        out.surface_pressure[i] = 955;
+        out.precipitation[i] = 0;
+        out.soil_moisture_0_to_7cm[i] = 0.30;
+        continue;
+      }
+
+      let a = snaps[0];
+      let b = snaps[0];
+      let outlier = null;
+      let dMin = 0;
+      let dMax = 0;
+      let allAgree = false;
+
+      if (snaps.length >= 3) {
+        const d01 = modelPairDistance(snaps[0], snaps[1]);
+        const d02 = modelPairDistance(snaps[0], snaps[2]);
+        const d12 = modelPairDistance(snaps[1], snaps[2]);
+        dMax = Math.max(d01, d02, d12);
+        const candidates = [
+          { m1: snaps[0], m2: snaps[1], m3: snaps[2], d: d01 },
+          { m1: snaps[0], m2: snaps[2], m3: snaps[1], d: d02 },
+          { m1: snaps[1], m2: snaps[2], m3: snaps[0], d: d12 }
+        ].sort((x, y) => x.d - y.d);
+        a = candidates[0].m1;
+        b = candidates[0].m2;
+        outlier = candidates[0].m3;
+        dMin = candidates[0].d;
+        allAgree = dMax <= 0.68;
+      } else if (snaps.length === 2) {
+        a = snaps[0];
+        b = snaps[1];
+        dMin = modelPairDistance(a, b);
+        dMax = dMin;
+      }
+
+      const thirdRad = outlier ? outlier.rad : null;
+      const thirdCloud = outlier ? outlier.cloud : null;
+      const thirdPres = outlier ? outlier.pressure : null;
+      const thirdPrecip = outlier ? outlier.precip : null;
+      const ecmwfSnap = snaps.find((s) => s.key === 'ecmwf_ifs') || a;
+
+      out.temperature_2m[i] = Number(blendOptScalar(a.temp, b.temp, 8).toFixed(1));
+      out.wind_speed_10m[i] = Number(blendOptScalar(a.wind, b.wind, 6).toFixed(1));
+      out.wind_direction_10m[i] = Math.round(meanAngleDeg(a.dir, b.dir));
+      out.shortwave_radiation[i] = Math.round(blendOptScalar(a.rad, b.rad, thirdRad ?? 0) ?? 0);
+      out.cloud_cover[i] = Math.round(blendOptScalar(a.cloud, b.cloud, thirdCloud ?? 50) ?? 50);
+      out.surface_pressure[i] = Number((blendOptScalar(a.pressure, b.pressure, thirdPres ?? 955) ?? 955).toFixed(1));
+      out.precipitation[i] = Number((blendOptScalar(a.precip, b.precip, thirdPrecip ?? 0) ?? 0).toFixed(2));
+      out.soil_moisture_0_to_7cm[i] = ecmwfSnap.soil != null ? ecmwfSnap.soil : 0.30;
+
+      if (includeDetails) {
+        const modelsSnap = {};
+        for (const s of snaps) {
+          modelsSnap[s.label] = {
+            temp: Number(s.temp.toFixed(1)),
+            wind: Number(s.wind.toFixed(1)),
+            dir: Math.round(s.dir),
+            cloud: s.cloud != null ? Math.round(s.cloud) : null,
+            pressure: s.pressure != null ? Number(s.pressure.toFixed(1)) : null
+          };
+        }
+        out._consensus[i] = {
+          agreed: (snaps.length === 1) ? [a.label] : [a.label, b.label],
+          outlier: (!allAgree && outlier) ? outlier.label : null,
+          allAgree,
+          pairSpread: Number(dMin.toFixed(2)),
+          outlierSpread: Number(dMax.toFixed(2)),
+          models: modelsSnap
+        };
+      }
+    }
+    return out;
+  }
 
   function degToCardinal(deg) {
     const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -115,27 +285,28 @@
       ? lake.floodRivers
       : { a: { name: 'Aragvi', lat: 41.83, lon: 44.74 }, b: { name: 'Iori', lat: 41.80, lon: 45.05 } };
 
-    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${center.lat}&longitude=${center.lon}&past_days=30&forecast_days=6&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation,precipitation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure,precipitation,soil_moisture_0_to_7cm&timezone=Asia%2FTbilisi`;
+    const modelsParam = 'ecmwf_ifs,icon_eu,ukmo_seamless';
+    const mainUrl = `https://api.open-meteo.com/v1/forecast?latitude=${center.lat}&longitude=${center.lon}&past_days=30&forecast_days=6&models=${modelsParam}&current=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,surface_pressure,shortwave_radiation,precipitation&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,surface_pressure,precipitation,soil_moisture_0_to_7cm&timezone=Asia%2FTbilisi`;
 
     const res = await fetch(mainUrl);
     if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
     const json = await res.json();
     if (json.error) throw new Error(json.reason || 'Open-Meteo API error');
 
-    // Find closest hourly index to json.current.time
-    const times = json.hourly.time;
+    const consensusHourly = buildThreeModelConsensusHourly(json.hourly, true);
+    const times = consensusHourly.time;
     const curTimeStr = (json.current && json.current.time) ? json.current.time.slice(0, 13) : new Date().toISOString().slice(0, 13);
     let currentIndex = times.findIndex((t) => t.startsWith(curTimeStr));
     if (currentIndex < 0) currentIndex = Math.max(0, times.length - 72);
 
-    // Non-blocking parallel spatial stations + GloFAS river inflow discharge (for river-fed reservoirs)
+    // Non-blocking parallel spatial stations (2-of-3 consensus) + GloFAS river inflow discharge
     let stations = [];
     let riverDischarge = isCreekFed
       ? { isLive: false, isCreekFed: true, riverAName: 'Spring', riverBName: 'Runoff Creek', aragvi: null, iori: null }
       : { isLive: false, isCreekFed: false, riverAName: rivers.a.name, riverBName: rivers.b.name, aragvi: null, iori: null };
     try {
-      const nwUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[0].lat}&longitude=${wsList[0].lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
-      const seUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[2].lat}&longitude=${wsList[2].lon}&current=temperature_2m,wind_speed_10m,wind_direction_10m&timezone=Asia%2FTbilisi`;
+      const nwUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[0].lat}&longitude=${wsList[0].lon}&models=${modelsParam}&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,cloud_cover,surface_pressure&forecast_days=1&timezone=Asia%2FTbilisi`;
+      const seUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wsList[2].lat}&longitude=${wsList[2].lon}&models=${modelsParam}&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,cloud_cover,surface_pressure&forecast_days=1&timezone=Asia%2FTbilisi`;
       const reqs = [fetch(nwUrl), fetch(seUrl)];
       if (!isCreekFed) {
         const aragviUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${rivers.a.lat}&longitude=${rivers.a.lon}&daily=river_discharge&past_days=14&forecast_days=5`;
@@ -144,16 +315,33 @@
       }
 
       const [nwR, seR, arR, ioR] = await Promise.allSettled(reqs);
+      const parseStationConsensus = (d) => {
+        if (!d || !d.hourly || !d.hourly.time) return null;
+        const ch = buildThreeModelConsensusHourly(d.hourly, false);
+        let hIdx = ch.time.findIndex((t) => t.startsWith(curTimeStr));
+        if (hIdx < 0) hIdx = 0;
+        return {
+          temperature_2m: ch.temperature_2m[hIdx],
+          wind_speed_10m: ch.wind_speed_10m[hIdx],
+          wind_direction_10m: ch.wind_direction_10m[hIdx]
+        };
+      };
       if (nwR.status === 'fulfilled' && nwR.value.ok) {
         const d = await nwR.value.json();
-        if (d.current) stations.push({ id: 'nw', name: wsList[0].name, ...d.current });
+        const stCur = parseStationConsensus(d);
+        if (stCur) stations.push({ id: 'nw', name: wsList[0].name, ...stCur });
       }
-      if (json.current) {
-        stations.push({ id: 'center', name: wsList[1].name, ...json.current });
-      }
+      stations.push({
+        id: 'center',
+        name: wsList[1].name,
+        temperature_2m: consensusHourly.temperature_2m[currentIndex],
+        wind_speed_10m: consensusHourly.wind_speed_10m[currentIndex],
+        wind_direction_10m: consensusHourly.wind_direction_10m[currentIndex]
+      });
       if (seR.status === 'fulfilled' && seR.value.ok) {
         const d = await seR.value.json();
-        if (d.current) stations.push({ id: 'se', name: wsList[2].name, ...d.current });
+        const stCur = parseStationConsensus(d);
+        if (stCur) stations.push({ id: 'se', name: wsList[2].name, ...stCur });
       }
       if (arR && arR.status === 'fulfilled' && arR.value.ok) {
         const d = await arR.value.json();
@@ -174,14 +362,14 @@
     }
 
     return {
-      source: 'Open-Meteo Live (30d History + Forecast)',
+      source: '2-of-3 NWP Consensus (ECMWF + ICON-EU + UKMO)',
       isLive: true,
       lakeId: (lake && lake.id) || 'tbilisi_sea',
       modelElevationM: (typeof json.elevation === 'number') ? json.elevation : null,
       fetchedAt: new Date().toISOString(),
       currentIndex,
       current: json.current,
-      hourly: json.hourly,
+      hourly: consensusHourly,
       riverDischarge,
       stations
     };
@@ -896,6 +1084,7 @@
       ioriM3s: Number(ioriM3s.toFixed(1)),
       inflowSurge: Number(inflowSurge.toFixed(2)),
       lunar,
+      modelConsensus: (h._consensus && h._consensus[endIdx]) || null,
       dailyHistory: dailyHistory.slice(-30)
     };
   }

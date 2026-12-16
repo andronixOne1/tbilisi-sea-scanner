@@ -454,6 +454,52 @@
       `;
     }
 
+    // 3-Model Consensus (ECMWF IFS + DWD ICON-EU + UKMO) — 2-of-3 Closest-Pair Blend
+    const consBox = document.getElementById('consensusBox');
+    if (consBox) {
+      const mc = limno.modelConsensus;
+      if (mc && mc.models && Object.keys(mc.models).length >= 2) {
+        const agreedArr = mc.agreed || [];
+        const matchWord = lang === 'ru' ? 'Совпали 2/3' : lang === 'ka' ? 'ემთხვევა 2/3' : '2/3 Match';
+        const allWord = lang === 'ru' ? 'Все 3 едины' : lang === 'ka' ? '3-ვე ემთხვევა' : 'All 3 Agree';
+        const outWord = lang === 'ru' ? 'Отклонён' : lang === 'ka' ? 'გამოირჩა' : 'Outlier';
+        const okTag = 'OK';
+        const outTag = lang === 'ru' ? 'ОТКЛ' : lang === 'ka' ? 'გამორჩ.' : 'OUTLIER';
+        const hdrLeft = mc.allAgree
+          ? `${allWord}: ${agreedArr.join(' + ')}`
+          : `${matchWord}: ${agreedArr.join(' + ')}${mc.outlier ? ` · ${outWord}: ${mc.outlier}` : ''}`;
+        const hdrRight = `Δ ${mc.pairSpread}`;
+        const order = ['ECMWF', 'ICON-EU', 'UKMO'];
+        const chipsHtml = order.filter((k) => mc.models[k]).map((k) => {
+          const mv = mc.models[k];
+          const isOut = mc.outlier === k;
+          const isAgr = agreedArr.includes(k) && !isOut;
+          const cls = isOut ? 'outlier' : (isAgr ? 'agreed' : '');
+          const tagTxt = isOut ? outTag : (isAgr ? okTag : '--');
+          return `
+            <div class="consensus-chip ${cls}">
+              <div class="consensus-chip-top">
+                <span>${k}</span>
+                <span class="consensus-tag">${tagTxt}</span>
+              </div>
+              <div>${mv.temp}°C · ${mv.wind}${unitKmh()}</div>
+              <div>${mv.cloud ?? '--'}% · ${mv.pressure ? Math.round(mv.pressure) : '--'}</div>
+            </div>
+          `;
+        }).join('');
+        consBox.innerHTML = `
+          <div class="consensus-head">
+            <span>${hdrLeft}</span>
+            <span style="font-family:var(--mono);font-size:9px;color:#7dd3fc">${hdrRight}</span>
+          </div>
+          <div class="consensus-grid">${chipsHtml}</div>
+        `;
+        consBox.style.display = 'block';
+      } else {
+        consBox.style.display = 'none';
+      }
+    }
+
     // Scrub timeline label
     const scrubBadge = document.getElementById('scrubTimeBadge');
     const scrubLabel = document.getElementById('scrubLabel');
@@ -539,7 +585,11 @@
       state.weatherData = liveData;
       pill.classList.remove('offline');
       const hhmm = liveData.current?.time?.slice(11, 16) || 'Live';
-      txt.textContent = `Open-Meteo Live (${hhmm})`;
+      txt.textContent = I18N.getLang() === 'ru'
+        ? `3-Мод. 2/3 (${hhmm})`
+        : I18N.getLang() === 'ka'
+          ? `3-მოდ. 2/3 (${hhmm})`
+          : `ECMWF+ICON+UKMO (${hhmm})`;
       recomputeModel();
     } catch (err) {
       console.warn('Weather sync fallback:', err);
@@ -1426,7 +1476,7 @@
 
   // PWA Service Worker & Mobile Borderless Fullscreen Install Prompt (Android & iOS)
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=15').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=16').catch(() => {});
   }
   const installModal = document.getElementById('installAppModal');
   const btnInstallApp = document.getElementById('btnInstallApp');

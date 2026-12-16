@@ -307,7 +307,8 @@
       : dp > 1.0
         ? (lang === 'ru' ? 'Растёт' : lang === 'ka' ? 'იზრდება' : 'Rising')
         : (lang === 'ru' ? 'Стабильно' : lang === 'ka' ? 'მყარია' : 'Steady');
-    document.getElementById('kpiPressureTrend').textContent = `12${lang === 'ru' ? 'ч' : lang === 'ka' ? 'სთ' : 'h'}: ${dp > 0 ? '+' : ''}${dp} (${trendWord})`;
+    const elevBadge = limno.elevationM ? ` · ${limno.elevationM}${unitM()}` : '';
+    document.getElementById('kpiPressureTrend').textContent = `12${lang === 'ru' ? 'ч' : lang === 'ka' ? 'სთ' : 'h'}: ${dp > 0 ? '+' : ''}${dp} (${trendWord})${elevBadge}`;
 
     // Regime Badge
     const regimeBadge = document.getElementById('regimeBadge');

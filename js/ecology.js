@@ -142,10 +142,11 @@
         label: `Neutral / Overcast (${limno.liveCloud}%)`
       };
     }
+    const altUv = limno.altUvFactor || (1 + ((limno.elevationM || 539) / 1000) * 0.085);
     return {
       phase: 'bright',
       hr,
-      surfaceLux: Math.max(0.60, 0.95 - cloud * 0.40),
+      surfaceLux: Math.min(1.06, Math.max(0.60, (0.95 - cloud * 0.40) * altUv)),
       isTwilight: false,
       isNight: false,
       afternoonWarmth,
@@ -387,12 +388,13 @@
     else if (vol >= 42) score -= 13;
     else if (vol <= 24) score += 10; // multi-day stability lets fish acclimate & feed
 
-    // Barometric & Frontal Cascade (Stoner 2004; pre-front low light vs post-front bluebird crash)
+    // Barometric & Frontal Cascade (Stoner 2004; Boyle's Law fractional dP/P amplification on closed swim bladders at altitude)
     const isPhysoclist = speciesId === 'perch' || speciesId === 'zander';
+    const altBoyleScale = Math.max(1.0, Math.min(1.22, limno.pressureNormFactor || 1.0));
     if (limno.frontalState === 'pre_frontal') {
-      score += isPhysoclist ? 12 : 16; // Pike (physostomous) & low-light predators surge ahead of fronts
+      score += Math.round((isPhysoclist ? 12 : 16) * (isPhysoclist ? altBoyleScale : 1));
     } else if (limno.frontalState === 'post_frontal') {
-      score -= isPhysoclist ? 22 : 15; // Closed swim bladders + bright post-front skies suppress biting
+      score -= Math.round((isPhysoclist ? 22 : 15) * (isPhysoclist ? altBoyleScale : 1));
     }
 
     // Wind-driven oxygenation & surface light break (8-22 km/h ideal; >32 km/h harsh)

@@ -177,6 +177,7 @@
       source: 'Open-Meteo Live (30d History + Forecast)',
       isLive: true,
       lakeId: (lake && lake.id) || 'tbilisi_sea',
+      modelElevationM: (typeof json.elevation === 'number') ? json.elevation : null,
       fetchedAt: new Date().toISOString(),
       currentIndex,
       current: json.current,
@@ -408,24 +409,31 @@
     const endIdx = Math.max(24, Math.min(n - 1, targetIdx ?? weatherData.currentIndex));
     const isShallowLake = lakeConfig.ecoType === 'shallow_vegetated' || (lakeConfig.maxDepthCap && lakeConfig.maxDepthCap <= 6);
     const maxProfileZ = Math.max(4, Math.min(56, Math.ceil(lakeConfig.maxDepthCap || 35)));
-    const elevOffset = ((lakeConfig.elevationM || 539) - 539) * -0.0042;
+    const siteElevM = lakeConfig.elevationM || 539;
+    const demElevM = (typeof weatherData.modelElevationM === 'number') ? weatherData.modelElevationM : siteElevM;
+    const demDeltaM = Math.max(-400, Math.min(400, siteElevM - demElevM));
+    const demLapseAdjC = demDeltaM * -0.0065; // -6.5°C / 1000m environmental lapse vs Open-Meteo coarse DEM
+    const baroStdHpa = 1013.25 * Math.pow(1 - 2.25577e-5 * siteElevM, 5.25588);
+    const altPressureRatio = baroStdHpa / 1013.25;
+    const altUvFactor = 1 + (siteElevM / 1000) * 0.085; // ~8.5% stronger direct solar radiation per 1000m
+    const elevOffset = (siteElevM - 539) * -0.0042;
     const tauBase = lakeConfig.thermalTauBase || 145;
 
     const startDate = new Date(h.time[0]);
     let waterSurf = seasonalWaterBaseline(new Date(startDate.getTime() - 10 * 86400000)) + elevOffset;
     const surfSeries = new Float32Array(n);
 
-    // Step through hourly history with air-water heat exchange + solar + wind cooling scaled by lake volume
+    // Step through hourly history with air-water heat exchange + altitude solar/wind density scaling
     for (let i = 0; i <= endIdx; i++) {
-      const airT = h.temperature_2m[i] ?? 10;
+      const airT = (h.temperature_2m[i] ?? 10) + demLapseAdjC;
       const windKmh = Math.max(0, h.wind_speed_10m[i] ?? 8);
       const swRad = Math.max(0, h.shortwave_radiation[i] ?? 0);
       const cloudPct = h.cloud_cover[i] ?? 50;
 
-      // Solar heating + reduced longwave loss under cloud cover - wind evaporative chill
-      const solarTerm = swRad * (isShallowLake ? 0.011 : 0.0085);
+      // Solar heating boosted slightly at altitude + reduced evaporative chill in thinner air
+      const solarTerm = swRad * (isShallowLake ? 0.011 : 0.0085) * altUvFactor;
       const cloudInsul = (cloudPct - 50) * 0.012;
-      const windChill = windKmh * 0.032;
+      const windChill = windKmh * 0.032 * altPressureRatio;
       const tEq = airT + solarTerm + cloudInsul - windChill;
 
       const tauHours = isShallowLake
@@ -485,12 +493,13 @@
     const wind72RMS = Math.cbrt(windCubedSum / Math.max(1, count72));
     const prevailingWindDir72 = ((Math.atan2(windVecX, windVecY) * 180 / Math.PI) + 360) % 360;
 
-    // Live / target hour weather
-    const curAirTemp = h.temperature_2m[endIdx] ?? 10;
+    // Live / target hour weather (lapse-adjusted to exact lake altitude)
+    const curAirTemp = (h.temperature_2m[endIdx] ?? 10) + demLapseAdjC;
     const liveWindSpeed = typeof overrides.windSpeed === 'number' ? overrides.windSpeed : (h.wind_speed_10m[endIdx] ?? 8);
     const liveWindDir = typeof overrides.windDir === 'number' ? overrides.windDir : (h.wind_direction_10m[endIdx] ?? 315);
     const liveCloud = h.cloud_cover[endIdx] ?? 50;
-    const livePressure = h.surface_pressure[endIdx] ?? 958;
+    const livePressure = h.surface_pressure[endIdx] ?? baroStdHpa;
+    const pressureNormFactor = 1013.25 / Math.max(780, livePressure);
     const prevPressure = h.surface_pressure[Math.max(0, endIdx - 12)] ?? livePressure;
     const prevPressure24 = h.surface_pressure[Math.max(0, endIdx - 24)] ?? livePressure;
     const pressureDelta12h = livePressure - prevPressure;
@@ -580,19 +589,21 @@
     }
     const windRange72 = Math.max(0, windMax72 - windMin72);
 
-    // Combined Weather Volatility Index (0..100)
-    // High score = rapid multi-day weather shifts, cold fronts, high pressure oscillation -> fish turn passive
+    // Combined Weather Volatility Index (0..100), normalized by altitude station pressure (Boyle's Law fractional dP/P)
+    const pressureOscNorm = pressureOsc72 * pressureNormFactor;
+    const dp12Norm = pressureDelta12h * pressureNormFactor;
+    const dp24Norm = pressureDelta24h * pressureNormFactor;
     const weatherVolatilityScore = Math.round(Math.max(0, Math.min(100,
-      (pressureOsc72 / 24) * 38 +
+      (pressureOscNorm / 24) * 38 +
       (Math.max(0, -airTemp48hDelta) / 6) * 28 +
       (avgDailyTempJump / 4.5) * 22 +
       (windRange72 / 30) * 12
     )));
 
     let frontalState = 'stable';
-    if (pressureDelta12h <= -1.2 || (pressureDelta24h <= -2.0 && liveCloud >= 55)) {
+    if (dp12Norm <= -1.25 || (dp24Norm <= -2.1 && liveCloud >= 55)) {
       frontalState = 'pre_frontal';
-    } else if ((pressureDelta12h >= 1.3 && airTemp48hDelta <= -1.2) || (pressureDelta24h >= 2.5 && liveCloud < 45)) {
+    } else if ((dp12Norm >= 1.35 && airTemp48hDelta <= -1.2) || (dp24Norm >= 2.6 && liveCloud < 45)) {
       frontalState = 'post_frontal';
     } else if (weatherVolatilityScore >= 58) {
       frontalState = 'volatile';
@@ -643,6 +654,10 @@
       regimeLabel = `Stratified Thermocline (~${thermoclineDepth.toFixed(1)} m)`;
     }
 
+    // Henry's Law altitude oxygen solubility factor: higher altitude / lower barometric pressure lowers max dissolved O2
+    const vaporHpa = 6.112 * Math.exp((17.67 * estSurfTemp) / (estSurfTemp + 243.5));
+    const o2AltFactor = Math.max(0.75, Math.min(1.03, (livePressure - vaporHpa) / Math.max(100, 1013.25 - vaporHpa)));
+
     // Build vertical water column profile (0m to maxProfileZ)
     const profile = [];
     for (let z = 0; z <= maxProfileZ; z++) {
@@ -650,15 +665,15 @@
       if (isShallowLake) {
         const zFrac = z / Math.max(1, maxProfileZ);
         tZ = estSurfTemp - (estSurfTemp - estDeepTemp) * Math.pow(zFrac, 1.3);
-        const baseSurfDO = regime === 'winter' ? 11.2 : regime === 'summer_shallow' ? Math.max(5.8, 8.6 - (estSurfTemp - 17) * 0.25 + effectiveMixWind * 0.05) : 9.4;
+        const baseSurfDO = (regime === 'winter' ? 11.2 : regime === 'summer_shallow' ? Math.max(5.8, 8.6 - (estSurfTemp - 17) * 0.25 + effectiveMixWind * 0.05) : 9.4) * o2AltFactor;
         const botDrop = regime === 'summer_shallow' ? 2.4 : 1.1;
         doZ = baseSurfDO - zFrac * botDrop;
       } else if (regime === 'winter') {
         tZ = estSurfTemp + (estDeepTemp - estSurfTemp) * Math.min(1, z / 16);
-        doZ = 11.4 - (z / maxProfileZ) * 1.4 + Math.min(0.8, effectiveMixWind * 0.03);
+        doZ = (11.4 - (z / maxProfileZ) * 1.4) * o2AltFactor + Math.min(0.8, effectiveMixWind * 0.03);
       } else if (regime === 'spring_turnover' || regime === 'autumn_turnover') {
         tZ = estSurfTemp - (estSurfTemp - estDeepTemp) * 0.35 * (1 - Math.exp(-z / 18));
-        doZ = 9.8 - (z / maxProfileZ) * 2.1 + Math.min(0.6, effectiveMixWind * 0.025);
+        doZ = (9.8 - (z / maxProfileZ) * 2.1) * o2AltFactor + Math.min(0.6, effectiveMixWind * 0.025);
       } else {
         const sharpness = Math.max(1.8, 3.2 - effectiveMixWind * 0.04);
         const frac = 0.5 * (1 + Math.tanh((z - thermoclineDepth) / sharpness));
@@ -666,7 +681,7 @@
 
         const oxyDepth = thermoclineDepth + 3.2;
         const oxyFrac = 0.5 * (1 + Math.tanh((z - oxyDepth) / 4.2));
-        const surfDO = Math.max(7.2, 9.5 - (estSurfTemp - 16) * 0.14 + Math.min(0.7, effectiveMixWind * 0.02));
+        const surfDO = Math.max(6.8, (9.5 - (estSurfTemp - 16) * 0.14) * o2AltFactor + Math.min(0.7, effectiveMixWind * 0.02));
         const deepDO = 1.4 + Math.min(1.3, effectiveMixWind * 0.04);
         doZ = surfDO - (surfDO - deepDO) * oxyFrac;
       }
@@ -737,6 +752,11 @@
       pressureDelta12h: Number(pressureDelta12h.toFixed(1)),
       pressureDelta24h: Number(pressureDelta24h.toFixed(1)),
       pressureOsc72: Number(pressureOsc72.toFixed(1)),
+      elevationM: Math.round(siteElevM),
+      altPressureRatio: Number(altPressureRatio.toFixed(3)),
+      pressureNormFactor: Number(pressureNormFactor.toFixed(3)),
+      o2AltFactor: Number(o2AltFactor.toFixed(3)),
+      altUvFactor: Number(altUvFactor.toFixed(3)),
       airTemp48hDelta: Number(airTemp48hDelta.toFixed(1)),
       avgDailyTempJump: Number(avgDailyTempJump.toFixed(1)),
       weatherVolatilityScore,

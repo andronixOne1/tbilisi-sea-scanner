@@ -148,6 +148,8 @@
       }
       if (maxCap <= 5) {
         contourLevels = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
+      } else if (maxCap <= 8) {
+        contourLevels = [0.5, 1, 2, 3, 4, 5, 6, 7];
       } else if (maxCap >= 50) {
         contourLevels = [2, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
       } else {
@@ -159,7 +161,7 @@
         contourLevels, bath.x0, bath.y1, bath.cellW, bath.cellH
       );
       const bImg = bCtx.createImageData(bath.cols, bath.rows);
-      const depthScale = maxCap <= 5 ? (34 / maxCap) : maxCap >= 50 ? (45 / maxCap) : 1.0;
+      const depthScale = maxCap <= 5 ? (34 / maxCap) : maxCap <= 8 ? (36 / maxCap) : maxCap >= 50 ? (45 / maxCap) : 1.0;
       for (let i = 0; i < bath.cols * bath.rows; i++) {
         const off = i * 4;
         if (!bath.inside[i]) {
@@ -504,7 +506,11 @@
       // 4. Marching Squares Depth Contours
       if (layers.contours) {
         for (const level of contourLevels) {
-          const isMajor = bath.maxDepthCap <= 5 ? (level === 1 || level === 2 || level === 3) : (level % 10 === 0 || level === 5);
+          const isMajor = bath.maxDepthCap <= 5
+            ? (level === 1 || level === 2 || level === 3)
+            : bath.maxDepthCap <= 8
+              ? (level === 2 || level === 4 || level === 6)
+              : (level % 10 === 0 || level === 5);
           ctx.strokeStyle = isMajor ? 'rgba(125, 211, 252, 0.34)' : 'rgba(125, 211, 252, 0.14)';
           ctx.lineWidth = isMajor ? 1.15 : 0.75;
           ctx.beginPath();

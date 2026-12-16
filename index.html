@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div class="app-shell">
@@ -21,6 +21,7 @@
         <button class="lake-btn active" data-lake="tbilisi_sea" type="button" data-i18n="lake_tbilisi_sea">Tbilisi Sea</button>
         <button class="lake-btn" data-lake="lisi_lake" type="button" data-i18n="lake_lisi_lake">Lisi Lake</button>
         <button class="lake-btn" data-lake="turtle_lake" type="button" data-i18n="lake_turtle_lake">Turtle Lake</button>
+        <button class="lake-btn" data-lake="bazaleti_lake" type="button" data-i18n="lake_bazaleti_lake">Bazaleti Lake</button>
         <button class="lake-btn" data-lake="algeti_reservoir" type="button" data-i18n="lake_algeti_reservoir">Algeti Res.</button>
       </div>
 
@@ -31,8 +32,11 @@
         <button class="species-btn" data-species="small_pike" style="--species-accent:#34d399">
           <span class="species-dot"></span> <span data-i18n="sp_small_pike_btn">Small/Med Pike</span> <span class="species-size">45–65 cm</span>
         </button>
-        <button class="species-btn" data-species="perch" style="--species-accent:#a855f7">
-          <span class="species-dot"></span> <span data-i18n="sp_perch_btn">Perch</span> <span class="species-size">20–40 cm</span>
+        <button class="species-btn" data-species="big_perch" style="--species-accent:#c084fc">
+          <span class="species-dot"></span> <span data-i18n="sp_big_perch_btn">Big Perch</span> <span class="species-size">30+ cm</span>
+        </button>
+        <button class="species-btn" data-species="small_perch" style="--species-accent:#a855f7">
+          <span class="species-dot"></span> <span data-i18n="sp_small_perch_btn">Small Perch</span> <span class="species-size">0–29 cm</span>
         </button>
         <button class="species-btn" data-species="zander" style="--species-accent:#38bdf8">
           <span class="species-dot"></span> <span data-i18n="sp_zander_btn">Zander</span> <span class="species-size">45–85 cm</span>
@@ -377,13 +381,14 @@
             <select id="logSpecies">
               <option value="large_pike" data-i18n="sp_large_pike_full">Large Pike (75+ cm)</option>
               <option value="small_pike" data-i18n="sp_small_pike_full">Small / Med Pike (45–65 cm)</option>
-              <option value="perch" data-i18n="sp_perch_full">European Perch (20–40 cm)</option>
+              <option value="big_perch" data-i18n="sp_big_perch_full">Big Perch (30+ cm)</option>
+              <option value="small_perch" data-i18n="sp_small_perch_full">Small Perch (0–29 cm)</option>
               <option value="zander" data-i18n="sp_zander_full">Zander (45–85 cm)</option>
             </select>
           </label>
           <label class="exp-field">
             <span data-i18n="lbl_lat">Latitude</span>
-            <input type="number" id="logLat" step="0.00001" min="41.55" max="41.78" value="41.74206" required />
+            <input type="number" id="logLat" step="0.00001" min="41.55" max="42.15" value="41.74206" required />
           </label>
           <label class="exp-field">
             <span data-i18n="lbl_lon">Longitude</span>
@@ -461,13 +466,13 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js" defer></script>
-  <script src="js/i18n.js?v=12"></script>
-  <script src="js/tbilisi_data.js?v=12"></script>
-  <script src="js/lakes_data.js?v=12"></script>
-  <script src="js/bathymetry.js?v=12"></script>
-  <script src="js/weather.js?v=12"></script>
-  <script src="js/ecology.js?v=12"></script>
-  <script src="js/renderer.js?v=12"></script>
-  <script src="js/app.js?v=12"></script>
+  <script src="js/i18n.js?v=13"></script>
+  <script src="js/tbilisi_data.js?v=13"></script>
+  <script src="js/lakes_data.js?v=13"></script>
+  <script src="js/bathymetry.js?v=13"></script>
+  <script src="js/weather.js?v=13"></script>
+  <script src="js/ecology.js?v=13"></script>
+  <script src="js/renderer.js?v=13"></script>
+  <script src="js/app.js?v=13"></script>
 </body>
 </html>

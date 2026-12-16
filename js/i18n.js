@@ -14,17 +14,23 @@
       lake_tbilisi_sea: 'Tbilisi Sea',
       lake_lisi_lake: 'Lisi Lake',
       lake_turtle_lake: 'Turtle Lake',
+      lake_bazaleti_lake: 'Bazaleti Lake',
       lake_algeti_reservoir: 'Algeti Res.',
       lake_full_tbilisi_sea: 'Tbilisi Sea',
       lake_full_lisi_lake: 'Lisi Lake',
       lake_full_turtle_lake: 'Turtle Lake (Kus Tba)',
+      lake_full_bazaleti_lake: 'Bazaleti Lake',
       lake_full_algeti_reservoir: 'Algeti Reservoir',
       sp_large_pike_btn: 'Large Pike',
       sp_small_pike_btn: 'Small/Med Pike',
+      sp_big_perch_btn: 'Big Perch',
+      sp_small_perch_btn: 'Small Perch',
       sp_perch_btn: 'Perch',
       sp_zander_btn: 'Zander',
       sp_large_pike_full: 'Large Northern Pike',
       sp_small_pike_full: 'Small / Medium Pike',
+      sp_big_perch_full: 'Big Perch (30+ cm)',
+      sp_small_perch_full: 'Small Perch (0–29 cm)',
       sp_perch_full: 'European Perch',
       sp_zander_full: 'Zander (Pikeperch)',
       btn_log_exp: '+ Log Experience',
@@ -42,6 +48,7 @@
       veg_lisi_lake: 'OSM Reedbeds & Weeds',
       veg_lisi_legend: 'Reedbed & Weed Belt',
       veg_turtle_lake: 'Shallows & Reed Cover',
+      veg_bazaleti_lake: 'West Reeds & East Piers',
       veg_algeti_reservoir: 'Delta Brush & Cove Shelves',
       chart_layers: 'Chart Layers',
       layers_btn_open: 'Layers ▾',
@@ -169,17 +176,23 @@
       lake_tbilisi_sea: 'Тбилисское море',
       lake_lisi_lake: 'Озеро Лиси',
       lake_turtle_lake: 'Черепашье озеро',
+      lake_bazaleti_lake: 'Озеро Базалети',
       lake_algeti_reservoir: 'Алгетское вдхр.',
       lake_full_tbilisi_sea: 'Тбилисское море',
       lake_full_lisi_lake: 'Озеро Лиси',
       lake_full_turtle_lake: 'Черепашье озеро (Кус Тба)',
+      lake_full_bazaleti_lake: 'Озеро Базалети',
       lake_full_algeti_reservoir: 'Алгетское водохранилище',
       sp_large_pike_btn: 'Крупная щука',
       sp_small_pike_btn: 'Щука (сред./мелк.)',
+      sp_big_perch_btn: 'Крупный окунь',
+      sp_small_perch_btn: 'Мелкий окунь',
       sp_perch_btn: 'Окунь',
       sp_zander_btn: 'Судак',
       sp_large_pike_full: 'Крупная щука',
       sp_small_pike_full: 'Мелкая и средняя щука',
+      sp_big_perch_full: 'Крупный окунь (30+ см)',
+      sp_small_perch_full: 'Мелкий окунь (0–29 см)',
       sp_perch_full: 'Речной окунь',
       sp_zander_full: 'Судак',
       btn_log_exp: '+ Добавить отчёт',
@@ -197,6 +210,7 @@
       veg_lisi_lake: 'Камыш (OSM + NAPR)',
       veg_lisi_legend: 'Камыш и водная трава',
       veg_turtle_lake: 'Мелководье и камыш',
+      veg_bazaleti_lake: 'Западный камыш и пирсы',
       veg_algeti_reservoir: 'Кусты дельты и отмели',
       chart_layers: 'Слои карты',
       layers_btn_open: 'Слои ▾',
@@ -324,17 +338,23 @@
       lake_tbilisi_sea: 'თბილისის ზღვა',
       lake_lisi_lake: 'ლისის ტბა',
       lake_turtle_lake: 'კუს ტბა',
+      lake_bazaleti_lake: 'ბაზალეთის ტბა',
       lake_algeti_reservoir: 'ალგეთის წყალსაცავი',
       lake_full_tbilisi_sea: 'თბილისის ზღვა',
       lake_full_lisi_lake: 'ლისის ტბა',
       lake_full_turtle_lake: 'კუს ტბა',
+      lake_full_bazaleti_lake: 'ბაზალეთის ტბა',
       lake_full_algeti_reservoir: 'ალგეთის წყალსაცავი',
       sp_large_pike_btn: 'დიდი ქარიყლაპია',
       sp_small_pike_btn: 'საშ./მცირე ქარიყლაპია',
+      sp_big_perch_btn: 'დიდი ქორჭილა',
+      sp_small_perch_btn: 'მცირე ქორჭილა',
       sp_perch_btn: 'ქორჭილა',
       sp_zander_btn: 'ფარგა',
       sp_large_pike_full: 'დიდი ქარიყლაპია',
       sp_small_pike_full: 'მცირე და საშუალო ქარიყლაპია',
+      sp_big_perch_full: 'დიდი ქორჭილა (30+ სმ)',
+      sp_small_perch_full: 'მცირე ქორჭილა (0–29 სმ)',
       sp_perch_full: 'ქორჭილა',
       sp_zander_full: 'ფარგა (სუდაკი)',
       btn_log_exp: '+ გამოცდილების დამატება',
@@ -352,6 +372,7 @@
       veg_lisi_lake: 'ლერწამი (OSM + NAPR)',
       veg_lisi_legend: 'ლერწამი და წყალმცენარეები',
       veg_turtle_lake: 'მეჩხერი და ლერწამი',
+      veg_bazaleti_lake: 'დას. ლერწამი და პიერსები',
       veg_algeti_reservoir: 'დელტის ბუჩქნარი და ყურეები',
       chart_layers: 'რუკის ფენები',
       layers_btn_open: 'ფენები ▾',
@@ -653,7 +674,46 @@
     ['Iori', 'Иори'],
     ['Algeti perch stack along rocky canyon spurs, south creek coves & the oxygenated western river shelf.', 'Окунь Алгети держится у скальных мысов, южного залива и насыщенной кислородом западной дельты.'],
     ['Algeti deep canyon telemetry: zander roam stained western gravel flats & creek points at dusk/night, holding 11–20m along east gorge walls in bright sun.', 'Судак Алгети в сумерках и ночью патрулирует западную отмель и устья ручьёв, а при солнце уходит на 11–20 м к стенам каньона.'],
-    ['lowLight / Canyon', 'Каньон']
+    ['lowLight / Canyon', 'Каньон'],
+    ['Plateau Tectonic Lake (879m ASL) · 0–7m · NAPR West Reeds & East Piers', 'Горное озеро плато (879 м) · 0–7 м · Западный камыш и восточные пирсы'],
+    ['Plateau 0–7m · NAPR Reeds & Piers', 'Плато 0–7 м · Камыш и пирсы NAPR'],
+    ['NW / Dusheti Plateau', 'СЗ / Плато Душети'],
+    ['Bazaleti Center', 'Центр Базалети'],
+    ['East / Resort Shore', 'Восток / Курортный берег'],
+    ['NW Reed Bay (1.5-3.5m)', 'СЗ камышовый залив (1.5-3.5м)'],
+    ['West Reed Cove (1.0-2.8m)', 'Западная бухта камыша (1.0-2.8м)'],
+    ['SW Reed Shelf (1.5-4.0m)', 'ЮЗ отмель с камышом (1.5-4.0м)'],
+    ['East Resort Piers (2.0-5.5m)', 'Восточные пирсы (2.0-5.5м)'],
+    ['Central Bowl (5.5-7.0m Max)', 'Центральная яма (5.5-7.0м)'],
+    ['No Pike or Zander predator suppression here (Turtle Lake): 30+ cm Perch roam open bowls and weed edges freely (Persson & Eklöv 1995).', 'Щуки и судака здесь нет (Черепашье озеро): крупный окунь 30+ см свободно охотится в чаше и у травы (Persson & Eklöv 1995).'],
+    ['Zero Pike fear (Turtle Lake): only 30+ cm Perch predation nudges 0–29 cm Perch toward wooden piers & macrophyte cover.', 'Нулевой риск от щуки (Черепашье озеро): только крупный окунь 30+ см поджимает мелкого (0–29 см) к пирсам и траве.'],
+    ['Virtually zero Pike & zero Zander suppression (Lisi Lake): 30+ cm Perch dominate open 2.2–3.8m basins & NE/NW weed margins.', 'Щука практически исчезла, судака нет (Лиси): крупный окунь 30+ см доминирует на 2.2–3.8 м и кромках травы.'],
+    ['Pike virtually non-existent on Lisi Lake: Small Perch shift gently toward piers & reed margins to avoid larger 30+ cm Perch.', 'Щука на Лиси почти отсутствует: мелкий окунь (0–29 см) держится ближе к пирсам и камышу от крупного окуня.'],
+    ['Zero Pike, active Zander guild (Algeti): Zander displace 30+ cm Perch from murky corridors onto bright rocky points & creek shelves (Schulze et al. 2006).', 'Щуки нет, активен судак (Алгети): судак вытесняет крупного окуня из мутных коридоров на скальные мысы и светлые полки (Schulze et al. 2006).'],
+    ['Zander & 30+ cm Perch pressure (Algeti): 0–29 cm Perch hug flooded shallow NAPR brush & shoreline pockets.', 'Пресс судака и крупного окуня (Алгети): окунь 0–29 см жмётся к затопленным кустам и мелководным карманам берега.'],
+    ['Apex corridor predator (Algeti, 0 Pike): Zander command murky canyon walls & western inflow flats, shadowing Perch shoals.', 'Главный хищник коридоров (Алгети, 0 щуки): судак контролирует мутные стены каньона и западный приток, пася стаи окуня.'],
+    ['Light Small-Pike presence only, zero Zander (Bazaleti 879m): 30+ cm Perch hunt outer west reed drops & East resort piers.', 'Редкая мелкая щука и 0 судака (Базалети 879 м): крупный окунь 30+ см охотится у кромки западного камыша и восточных пирсов.'],
+    ['Low Pike pressure (Bazaleti): Small Perch stack tightly around East resort wooden piers & SW shallow macrophyte cover.', 'Слабый пресс щуки (Базалети): окунь 0–29 см плотно держится у деревянных пирсов на востоке и ЮЗ травы.'],
+    ['Scarce plateau Pike guild (Bazaleti): Small Pike hold in West/NW emergent reeds without large-pike cannibalism.', 'Малочисленная щука (Базалети): держится в западном/СЗ камыше без каннибализма со стороны трофейной щуки.'],
+    ['Full 3-species guild: Pike guard weeds & Zander dominate murky corridors, compressing 30+ cm Perch onto clear outside weed edges & offshore humps.', 'Полная 3-видовая гильдия: щука держит траву, судак — мутные бровки, сжимая окуня 30+ см на чистые бугры и внешнюю кромку.'],
+    ['Tri-predator pressure (Pike + Zander + 30+ cm Perch): 0–29 cm Perch compress into sheltered coves & shallow structural pockets (Schulze et al. 2006).', 'Тройной пресс (щука + судак + окунь 30+ см): мелкий окунь укрывается в заливах и на мелководных бровках (Schulze et al. 2006).'],
+    ['Cannibalism squeeze active (Skov & Koed 2004): 45–65 cm Pike shelter inside 15–50m weed pockets away from trophy Pike ambush lanes.', 'Активен каннибализм (Skov & Koed 2004): щука 45–65 см прячется внутри травы 15–50 м вдали от засад трофейной щуки.'],
+    ['Apex pelagic/corridor predator: avoids heavy Pike weedbeds while shadowing juvenile Perch along clean outer contours.', 'Пелагический хищник: обходит густую траву со щукой и пасёт окуня вдоль чистых внешних свалов.'],
+    ['Apex littoral ambush predator: commands 40–50m outside weed edges & thermocline drops, squeezing Small Pike & Perch out of ambush zones.', 'Главный береговой засадник: контролирует кромку травы 40–50 м и термоклин, вытесняя мелкую щуку и окуня.'],
+    ['Small perch hug piers & weed cover: downsize to 2–4 cm micro-jigs (1–3g), tandem nymph rigs, or slow-lifted dropshot right along pilings and weed edges.', 'Мелкий окунь прижат к пирсам и траве: ставьте микроджиг 2–4 см (1–3 г) или лёгкий дропшот вдоль свай и кромки.'],
+    ['Trophy perch are selective: slow 5–8 cm finesse shads, crayfish/worm dropshot or ned-rigs hopped tightly across hard humps & ledges with 3–5s pauses.', 'Крупный окунь осторожен: 5–8 см слаги/раки на дропшоте или отводном с паузами 3–5 с по твёрдым буграм.'],
+    ['Active 0–29 cm perch: work 3–5 cm micro-shads, tiny inline spinners & light dropshot quickly along piers and outer weed seams.', 'Активный окунь 0–29 см: быстрый облов пирсов и края травы резиной 3–5 см или мелкими вертушками.'],
+    ['Moderate micro-bite: bounce 2–4 cm creatures or 3–5g jigs steadily around pier pilings, macrophyte pockets & shallow gravel transitions.', 'Умеренный клёв: ступенька 3–5 г и 2–4 см приманки у свай пирсов, окон травы и гравия.'],
+    ['outer weed ambush edge', 'засадная внешняя кромка травы'],
+    ['Dropshot, 5–8 cm paddle-tails & deeper-diving crankbaits along outer weed walls and rocky drops.', 'Дропшот, виброхвосты 5–8 см и кренки вдоль внешней травы и каменных свалов.'],
+    ['Heavy dropshot, Carolina rigs & 8–14g jigs hopped cleanly across offshore humps and hard ledges.', 'Тяжёлый дропшот, каролина или джиг 8–14 г по твёрдым буграм и бровкам.'],
+    ['Light 2–4g jigheads (3–5 cm micro-shads), micro inline spinners & tandem nymphs around piers and weed edges.', 'Микроджиг 2–4 г (3–5 см), микро-вертушки и нимфы вокруг пирсов и кромки травы.'],
+    ['Light dropshot, split-shot rigs & micro-creatures (2–4 cm) along wooden pier pilings and shallow shelves.', 'Лёгкий дропшот, сплит-шот и креатуры 2–4 см вдоль свай пирсов и отмелей.'],
+    ['Post-spawn 30+ cm Perch regroup onto outer weed edges, rock shelves and offshore humps.', 'После нереста окунь 30+ см выходит на внешнюю кромку травы, каменные полки и бугры.'],
+    ['Post-spawn 0–29 cm Perch scatter across shallower weed margins, coves and wooden piers.', 'После нереста окунь 0–29 см рассредоточивается по мелководной траве, заливам и пирсам.'],
+    ['Winter 30+ cm Perch school tightly on 8–15m humps; short bite windows around midday or twilight.', 'Зимой окунь 30+ см стоит плотными стаями на буграх 8–15 м с выходами днём и в сумерках.'],
+    ['Winter 0–29 cm Perch hold along 4.5–9m shelf breaks & pier pilings; sharpest bites around midday light.', 'Зимой окунь 0–29 см держится у полок 4.5–9 м и свай пирсов, активнее в полуденный свет.'],
+    ['Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.', 'Избегает густой травы 15–50 м; держится обрывов, дамбы, бугров и чистого коридора 55–80 м за травой.']
   ];
 
   const PHRASES_KA = [
@@ -840,8 +900,34 @@
       'Зимнее перемешивание (~$1°C): кислорода много везде; крупная щука прижата к основанию крутых свалов.'],
     [/^Winter stability \(~([0-9.]+)°C\): smaller pike drop to lower ledges outside the dormant weed line\.$/,
       'Зимняя стабильность (~$1°C): средняя щука смещается на нижние полки за отмершей травой.'],
-    [/^Cold water \(~([0-9.]+)°C\) packs perch onto offshore humps, lifting slightly onto ledges at twilight\.$/,
-      'Холодная вода (~$1°C) сбивает окуня на подводные бугры, с выходом на бровки в сумерки.'],
+    [/^Water \(([0-9.]+)°C\) nearing Perch 9–14°C threshold; 30\+ cm Perch stage on 6–10m shelves outside bays\.$/,
+      'Вода ($1°C) у порога нереста окуня (9–14°C): крупный окунь 30+ см выходит на полки 6–10 м у заливов.'],
+    [/^Water \(([0-9.]+)°C\) nearing Perch 9–14°C threshold; 0–29 cm schools gather along 2\.5–6m weed margins and piers\.$/,
+      'Вода ($1°C) у порога нереста окуня (9–14°C): стаи 0–29 см собираются вдоль травы 2.5–6 м и пирсов.'],
+    [/^Cold water \(~([0-9.]+)°C\) packs 30\+ cm Perch onto offshore humps, lifting slightly onto ledges at twilight\.$/,
+      'Холодная вода (~$1°C) сбивает окуня 30+ см на бугры, с выходом к бровкам в сумерках.'],
+    [/^Cold water \(~([0-9.]+)°C\): 0–29 cm Perch school on mid-depth rock shelves and cove drops\.$/,
+      'Холодная вода (~$1°C): мелкий окунь 0–29 см держится на средних каменистых полках и свалах заливов.'],
+    [/^Bazaleti 879m plateau \(~([0-9.]+)°C\): 30\+ cm Perch hunt West\/NW reed ecotones & East piers at low light, sliding to the 4–6\.6m gravel bowl by midday\.$/,
+      'Плато Базалети 879 м (~$1°C): крупный окунь 30+ см в сумерках у западного камыша и восточных пирсов, днём уходит в чашу 4–6.6 м.'],
+    [/^Bazaleti refuge guild \(~([0-9.]+)°C\): 0–29 cm Perch concentrate around East resort piers & SW macrophyte edges\.$/,
+      'Базалети (~$1°C): окунь 0–29 см концентрируется у восточных пирсов и ЮЗ травы.'],
+    [/^Skov & Koed \(2004\): Bazaleti’s sparse sub-adult pike hold along West\/NW emergent reeds & SW macrophyte shelves\.$/,
+      'Skov & Koed (2004): немногочисленная щука Базалети держится в западном/СЗ камыше и на ЮЗ отмелях.'],
+    [/^Persson & Eklöv \(1995\): liberated from Pike on ([^,]+), 30\+ cm Perch patrol open bowls, gravel shelves & pier drops\.$/,
+      'Persson & Eklöv (1995): без пресса щуки крупный окунь 30+ см свободно патрулирует открытую чашу, гравий и свалы у пирсов.'],
+    [/^Persson & Eklöv \(1995\): 0–29 cm Perch hug wooden piers, submerged weeds & shallow fringes away from hunting 30\+ cm Perch\.$/,
+      'Persson & Eklöv (1995): окунь 0–29 см держится пирсов, травы и мелководья вдали от охотящегося крупного окуня.'],
+    [/^(.+): Algeti 30\+ cm Perch stack along bright rocky canyon spurs, south creek coves & clear shelves outside Zander lanes\.$/,
+      (_, lt) => `${localizeText(lt, 'ru')}: крупный окунь Алгети стоит на светлых скальных мысах и полках вне ходов судака.`],
+    [/^(.+): Algeti 0–29 cm Perch shelter in NAPR delta brush & shallow creek pockets away from Zander\.$/,
+      (_, lt) => `${localizeText(lt, 'ru')}: мелкий окунь Алгети прячется в затопленных кустах дельты и мелких заливах.`],
+    [/^(.+): 30\+ cm Perch raid the 40–50m outside weed edge & inflows while watching for Pike\/Zander\.$/,
+      (_, lt) => `${localizeText(lt, 'ru')}: окунь 30+ см выходит к внешней стене травы 40–50 м и притокам.`],
+    [/^(.+): 30\+ cm Perch pull off the weed wall onto 7\.5–12m offshore humps & steep shelf breaks\.$/,
+      (_, lt) => `${localizeText(lt, 'ru')}: при высоком свете окунь 30+ см отходит на бугры 7.5–12 м и крутые бровки.`],
+    [/^(.+): 0–29 cm Perch stick close to shallow weed cover & cove contours under tri-predator pressure\.$/,
+      (_, lt) => `${localizeText(lt, 'ru')}: под прессом хищников окунь 0–29 см прижат к мелководной траве и бровкам заливов.`],
     [/^Water \(([0-9.]+)°C\) approaching Pike 6–12°C trigger: heavy females stage along deep points outside sheltered bays\.$/,
       'Вода ($1°C) близка к нересту щуки (6–12°C): крупные самки подходят к глубоким мысам у тихих заливов.'],
     [/^Peak Pike spawning band \(6–12°C\): fish push shallow \(1–4\.5m\) along inner weed edges & flooded bays; feeding becomes sporadic\.$/,
@@ -923,8 +1009,34 @@
       'ზამთრის შერევა (~$1°C): ჟანგბადი ყველგანაა; დიდი ქარიყლაპია ღრმა ციცაბო ვარდნების ძირში დგას.'],
     [/^Winter stability \(~([0-9.]+)°C\): smaller pike drop to lower ledges outside the dormant weed line\.$/,
       'ზამთრის სტაბილურობა (~$1°C): მცირე ქარიყლაპია ჩადის ქვედა თაროებზე ბალახის ზოლის გარეთ.'],
-    [/^Cold water \(~([0-9.]+)°C\) packs perch onto offshore humps, lifting slightly onto ledges at twilight\.$/,
-      'ცივ წყალში (~$1°C) ქორჭილა გროვდება სიღრმის ბორცვებზე და ბინდისას ზემოთ ამოდის.'],
+    [/^Water \(([0-9.]+)°C\) nearing Perch 9–14°C threshold; 30\+ cm Perch stage on 6–10m shelves outside bays\.$/,
+      'წყალი ($1°C) უახლოვდება ქორჭილას ქვირითობას (9–14°C): 30+ სმ ქორჭილა დგება 6–10 მ თაროებზე.'],
+    [/^Water \(([0-9.]+)°C\) nearing Perch 9–14°C threshold; 0–29 cm schools gather along 2\.5–6m weed margins and piers\.$/,
+      'წყალი ($1°C) უახლოვდება ქვირითობას (9–14°C): 0–29 სმ ქორჭილა გროვდება 2.5–6 მ ბალახთან და პიერსებთან.'],
+    [/^Cold water \(~([0-9.]+)°C\) packs 30\+ cm Perch onto offshore humps, lifting slightly onto ledges at twilight\.$/,
+      'ცივ წყალში (~$1°C) დიდი ქორჭილა (30+ სმ) გროვდება ბორცვებზე და ბინდისას ზემოთ ამოდის.'],
+    [/^Cold water \(~([0-9.]+)°C\): 0–29 cm Perch school on mid-depth rock shelves and cove drops\.$/,
+      'ცივი წყალი (~$1°C): მცირე ქორჭილა (0–29 სმ) დგას საშუალო სიღრმის თაროებსა და ყურის ვარდნებზე.'],
+    [/^Bazaleti 879m plateau \(~([0-9.]+)°C\): 30\+ cm Perch hunt West\/NW reed ecotones & East piers at low light, sliding to the 4–6\.6m gravel bowl by midday\.$/,
+      'ბაზალეთის პლატო 879მ (~$1°C): დიდი ქორჭილა ბინდისას დასავლეთ ლერწამთან და პიერსებთან ნადირობს, შუადღეს კი 4–6.6 მ სიღრმეში ჩადის.'],
+    [/^Bazaleti refuge guild \(~([0-9.]+)°C\): 0–29 cm Perch concentrate around East resort piers & SW macrophyte edges\.$/,
+      'ბაზალეთი (~$1°C): მცირე ქორჭილა (0–29 სმ) გროვდება აღმოსავლეთის პიერსებთან და სდ წყალმცენარეებთან.'],
+    [/^Skov & Koed \(2004\): Bazaleti’s sparse sub-adult pike hold along West\/NW emergent reeds & SW macrophyte shelves\.$/,
+      'Skov & Koed (2004): ბაზალეთის მცირერიცხოვანი ქარიყლაპია ჩერდება დას./ჩდ ლერწამსა და სდ თაროებზე.'],
+    [/^Persson & Eklöv \(1995\): liberated from Pike on ([^,]+), 30\+ cm Perch patrol open bowls, gravel shelves & pier drops\.$/,
+      'Persson & Eklöv (1995): ქარიყლაპიის არარსებობისას 30+ სმ ქორჭილა თავისუფლად მოძრაობს ღია ფსკერზე, ხრეშსა და პიერსებთან.'],
+    [/^Persson & Eklöv \(1995\): 0–29 cm Perch hug wooden piers, submerged weeds & shallow fringes away from hunting 30\+ cm Perch\.$/,
+      'Persson & Eklöv (1995): მცირე ქორჭილა (0–29 სმ) თავს აფარებს პიერსებსა და ბალახს დიდი ქორჭილასგან შორს.'],
+    [/^(.+): Algeti 30\+ cm Perch stack along bright rocky canyon spurs, south creek coves & clear shelves outside Zander lanes\.$/,
+      (_, lt) => `${localizeText(lt, 'ka')}: ალგეთის დიდი ქორჭილა დგება კლდოვან კონცხებთან ფარგას ზონის გარეთ.`],
+    [/^(.+): Algeti 0–29 cm Perch shelter in NAPR delta brush & shallow creek pockets away from Zander\.$/,
+      (_, lt) => `${localizeText(lt, 'ka')}: ალგეთის მცირე ქორჭილა იმალება დელტის ბუჩქებში და მეჩხერ ყურეებში.`],
+    [/^(.+): 30\+ cm Perch raid the 40–50m outside weed edge & inflows while watching for Pike\/Zander\.$/,
+      (_, lt) => `${localizeText(lt, 'ka')}: 30+ სმ ქორჭილა გამოდის 40–50 მ ბალახის გარე კიდეზე და შენაკადებთან.`],
+    [/^(.+): 30\+ cm Perch pull off the weed wall onto 7\.5–12m offshore humps & steep shelf breaks\.$/,
+      (_, lt) => `${localizeText(lt, 'ka')}: ნათელ დღეს 30+ სმ ქორჭილა ჩადის 7.5–12 მ ბორცვებსა და ციცაბო ვარდნებზე.`],
+    [/^(.+): 0–29 cm Perch stick close to shallow weed cover & cove contours under tri-predator pressure\.$/,
+      (_, lt) => `${localizeText(lt, 'ka')}: მტაცებლების წნეხის ქვეშ 0–29 სმ ქორჭილა მიკრულია მეჩხერ ბალახსა და ყურეებს.`],
     [/^Water \(([0-9.]+)°C\) approaching Pike 6–12°C trigger: heavy females stage along deep points outside sheltered bays\.$/,
       'წყალი ($1°C) უახლოვდება ქარიყლაპიის ქვირითობას (6–12°C): დიდი ეგზემპლარები გროვდებიან ყურეების შესასვლელებთან.'],
     [/^Peak Pike spawning band \(6–12°C\): fish push shallow \(1–4\.5m\) along inner weed edges & flooded bays; feeding becomes sporadic\.$/,
@@ -994,7 +1106,46 @@
     ['Aragvi', 'არაგვი'],
     ['Iori', 'იორი'],
     ['Algeti perch stack along rocky canyon spurs, south creek coves & the oxygenated western river shelf.', 'ალგეთის ქორჭილა დგება კლდოვან კონცხებთან, სამხრეთის ყურეში და ჟანგბადით მდიდარ დასავლეთ თაროზე.'],
-    ['Algeti deep canyon telemetry: zander roam stained western gravel flats & creek points at dusk/night, holding 11–20m along east gorge walls in bright sun.', 'ალგეთის ფარგა ბინდისას და ღამით გადის დასავლეთის ხრეშიან თაროებზე, ხოლო მზიან დღეს 11–20 მ-ზე კანიონის კედლებთან ჩადის.']
+    ['Algeti deep canyon telemetry: zander roam stained western gravel flats & creek points at dusk/night, holding 11–20m along east gorge walls in bright sun.', 'ალგეთის ფარგა ბინდისას და ღამით გადის დასავლეთის ხრეშიან თაროებზე, ხოლო მზიან დღეს 11–20 მ-ზე კანიონის კედლებთან ჩადის.'],
+    ['Plateau Tectonic Lake (879m ASL) · 0–7m · NAPR West Reeds & East Piers', 'პლატოს ტექტონიკური ტბა (879მ) · 0–7მ · დას. ლერწამი და პიერსები'],
+    ['Plateau 0–7m · NAPR Reeds & Piers', 'პლატო 0–7 მ · NAPR ლერწამი და პიერსები'],
+    ['NW / Dusheti Plateau', 'ჩდ / დუშეთის პლატო'],
+    ['Bazaleti Center', 'ბაზალეთის ცენტრი'],
+    ['East / Resort Shore', 'აღმოსავლეთი / სანაპირო'],
+    ['NW Reed Bay (1.5-3.5m)', 'ჩდ ლერწმის ყურე (1.5-3.5მ)'],
+    ['West Reed Cove (1.0-2.8m)', 'დასავლეთის ლერწმის ყურე (1.0-2.8მ)'],
+    ['SW Reed Shelf (1.5-4.0m)', 'სდ ლერწმის თარო (1.5-4.0მ)'],
+    ['East Resort Piers (2.0-5.5m)', 'აღმოსავლეთის პიერსები (2.0-5.5მ)'],
+    ['Central Bowl (5.5-7.0m Max)', 'ცენტრალური თასი (5.5-7.0მ)'],
+    ['No Pike or Zander predator suppression here (Turtle Lake): 30+ cm Perch roam open bowls and weed edges freely (Persson & Eklöv 1995).', 'ქარიყლაპია და ფარგა აქ არ არის (კუს ტბა): 30+ სმ ქორჭილა თავისუფლად მოძრაობს მთელ ტბაში (Persson & Eklöv 1995).'],
+    ['Zero Pike fear (Turtle Lake): only 30+ cm Perch predation nudges 0–29 cm Perch toward wooden piers & macrophyte cover.', 'ქარიყლაპიის ნულოვანი შიში (კუს ტბა): მხოლოდ 30+ სმ ქორჭილა უბიძგებს 0–29 სმ ქორჭილას პიერსებისა და ბალახისკენ.'],
+    ['Virtually zero Pike & zero Zander suppression (Lisi Lake): 30+ cm Perch dominate open 2.2–3.8m basins & NE/NW weed margins.', 'ქარიყლაპია თითქმის აღარ არის, ფარგა არ ბინადრობს (ლისი): 30+ სმ ქორჭილა დომინირებს 2.2–3.8 მ ზონასა და ბალახის კიდეებზე.'],
+    ['Pike virtually non-existent on Lisi Lake: Small Perch shift gently toward piers & reed margins to avoid larger 30+ cm Perch.', 'ლისზე ქარიყლაპია პრაქტიკულად არ არის: 0–29 სმ ქორჭილა იწევს პიერსებისა და ლერწმისკენ დიდი ქორჭილასგან თავის ასარიდებლად.'],
+    ['Zero Pike, active Zander guild (Algeti): Zander displace 30+ cm Perch from murky corridors onto bright rocky points & creek shelves (Schulze et al. 2006).', 'ქარიყლაპია არ არის, აქტიურია ფარგა (ალგეთი): ფარგა დევნის 30+ სმ ქორჭილას მღვრიე ზონებიდან კლდოვან კონცხებზე (Schulze et al. 2006).'],
+    ['Zander & 30+ cm Perch pressure (Algeti): 0–29 cm Perch hug flooded shallow NAPR brush & shoreline pockets.', 'ფარგასა და 30+ სმ ქორჭილას წნეხი (ალგეთი): 0–29 სმ ქორჭილა იმალება ნაპირის ჩაძირულ ბუჩქნარში.'],
+    ['Apex corridor predator (Algeti, 0 Pike): Zander command murky canyon walls & western inflow flats, shadowing Perch shoals.', 'დერეფნის მთავარი მტაცებელი (ალგეთი, 0 ქარიყლაპია): ფარგა აკონტროლებს კანიონის კედლებსა და დასავლეთის შესართავს.'],
+    ['Light Small-Pike presence only, zero Zander (Bazaleti 879m): 30+ cm Perch hunt outer west reed drops & East resort piers.', 'მცირე ქარიყლაპია, 0 ფარგა (ბაზალეთი 879მ): 30+ სმ ქორჭილა ნადირობს დასავლეთ ლერწმის ვარდნასა და პიერსებთან.'],
+    ['Low Pike pressure (Bazaleti): Small Perch stack tightly around East resort wooden piers & SW shallow macrophyte cover.', 'სუსტი ქარიყლაპიის წნეხი (ბაზალეთი): 0–29 სმ ქორჭილა გროვდება აღმოსავლეთის პიერსებთან და სდ ბალახში.'],
+    ['Scarce plateau Pike guild (Bazaleti): Small Pike hold in West/NW emergent reeds without large-pike cannibalism.', 'იშვიათი ქარიყლაპია (ბაზალეთი): დგას დასავლეთ/ჩდ ლერწამში დიდი ქარიყლაპიის კანიბალიზმის გარეშე.'],
+    ['Full 3-species guild: Pike guard weeds & Zander dominate murky corridors, compressing 30+ cm Perch onto clear outside weed edges & offshore humps.', 'სრული 3-სახეობიანი გილდია: ქარიყლაპია ბალახში, ფარგა მღვრიე კალაპოტში — 30+ სმ ქორჭილა იწევს სუფთა ბორცვებსა და გარე კიდეზე.'],
+    ['Tri-predator pressure (Pike + Zander + 30+ cm Perch): 0–29 cm Perch compress into sheltered coves & shallow structural pockets (Schulze et al. 2006).', 'სამმაგი წნეხი (ქარიყლაპია + ფარგა + 30+ სმ ქორჭილა): 0–29 სმ ქორჭილა იმალება ყურეებსა და მეჩხერ თავშესაფრებში.'],
+    ['Cannibalism squeeze active (Skov & Koed 2004): 45–65 cm Pike shelter inside 15–50m weed pockets away from trophy Pike ambush lanes.', 'კანიბალიზმის ფაქტორი (Skov & Koed 2004): 45–65 სმ ქარიყლაპია იმალება 15–50 მ ბალახის სიღრმეში დიდი ქარიყლაპიისგან.'],
+    ['Apex pelagic/corridor predator: avoids heavy Pike weedbeds while shadowing juvenile Perch along clean outer contours.', 'პელაგური მტაცებელი: ერიდება ქარიყლაპიის ხშირ ბალახს და მიჰყვება ქორჭილას გუნდებს სუფთა ვარდნებზე.'],
+    ['Apex littoral ambush predator: commands 40–50m outside weed edges & thermocline drops, squeezing Small Pike & Perch out of ambush zones.', 'მთავარი სანაპირო მტაცებელი: აკონტროლებს 40–50 მ ბალახის კიდესა და თერმოკლინს.'],
+    ['Small perch hug piers & weed cover: downsize to 2–4 cm micro-jigs (1–3g), tandem nymph rigs, or slow-lifted dropshot right along pilings and weed edges.', 'მცირე ქორჭილა პიერსებთანაა: 2–4 სმ მიკროჯიგი (1–3გ) ან ნელი დროპშოტი ბალახისა და ხიმინჯების გასწვრივ.'],
+    ['Trophy perch are selective: slow 5–8 cm finesse shads, crayfish/worm dropshot or ned-rigs hopped tightly across hard humps & ledges with 3–5s pauses.', 'დიდი ქორჭილა ფრთხილია: 5–8 სმ სილიკონი დროპშოტზე 3–5 წმ პაუზებით მყარ ბორცვებზე.'],
+    ['Active 0–29 cm perch: work 3–5 cm micro-shads, tiny inline spinners & light dropshot quickly along piers and outer weed seams.', 'აქტიური 0–29 სმ ქორჭილა: სწრაფი გატარება 3–5 სმ სილიკონით ან მცირე ტრიალათი პიერსებთან.'],
+    ['Moderate micro-bite: bounce 2–4 cm creatures or 3–5g jigs steadily around pier pilings, macrophyte pockets & shallow gravel transitions.', 'ზომიერი კენკვა: 3–5 გ ჯიგი და 2–4 სმ სატყუარები პიერსებსა და ბალახის ჯიბეებში.'],
+    ['outer weed ambush edge', 'ბალახის გარე კიდე'],
+    ['Dropshot, 5–8 cm paddle-tails & deeper-diving crankbaits along outer weed walls and rocky drops.', 'დროპშოტი, 5–8 სმ ვიბროკუდი და ვობლერი ბალახის კიდესა და ქვებზე.'],
+    ['Heavy dropshot, Carolina rigs & 8–14g jigs hopped cleanly across offshore humps and hard ledges.', 'მძიმე დროპშოტი, კაროლინა ან 8–14 გ ჯიგი ბორცვებზე.'],
+    ['Light 2–4g jigheads (3–5 cm micro-shads), micro inline spinners & tandem nymphs around piers and weed edges.', 'მსუბუქი 2–4 გ ჯიგი (3–5 სმ) და მიკრო-ტრიალა პიერსებთან.'],
+    ['Light dropshot, split-shot rigs & micro-creatures (2–4 cm) along wooden pier pilings and shallow shelves.', 'მსუბუქი დროპშოტი და 2–4 სმ სატყუარები პიერსების ხიმინჯებთან.'],
+    ['Post-spawn 30+ cm Perch regroup onto outer weed edges, rock shelves and offshore humps.', 'ქვირითობის შემდეგ 30+ სმ ქორჭილა გამოდის ბალახის გარე კიდეზე და ბორცვებზე.'],
+    ['Post-spawn 0–29 cm Perch scatter across shallower weed margins, coves and wooden piers.', 'ქვირითობის შემდეგ 0–29 სმ ქორჭილა იშლება მეჩხერ ბალახში, ყურეებსა და პიერსებთან.'],
+    ['Winter 30+ cm Perch school tightly on 8–15m humps; short bite windows around midday or twilight.', 'ზამთარში 30+ სმ ქორჭილა მჭიდროდ დგას 8–15 მ ბორცვებზე შუადღისა და ბინდის გამოსვლებით.'],
+    ['Winter 0–29 cm Perch hold along 4.5–9m shelf breaks & pier pilings; sharpest bites around midday light.', 'ზამთარში 0–29 სმ ქორჭილა ჩერდება 4.5–9 მ თაროებზე და პიერსებთან, უკეთ იღებს შუადღეს.'],
+    ['Avoids dense 15–50m weeds; targets wind-stirred bluffs, dam riprap, humps & clean 55–80m corridor outside weed line.', 'ერიდება 15–50 მ ხშირ ბალახს; ირჩევს ქარიან კალთებს, დამბას, ბორცვებს და სუფთა 55–80 მ დერეფანს.']
   );
 
   function getLang() {
@@ -1069,6 +1220,20 @@
     // Common inline helper tags inside depth brackets or suggestions
     if (l === 'ru') {
       out = out
+        .replace(/West Reed Drop \/ Piers/g, 'Свал западного камыша / Пирсы')
+        .replace(/Central Bowl \/ East Drop/g, 'Центральная чаша / Вост. свал')
+        .replace(/East Piers \/ SW Shelf/g, 'Восточные пирсы / ЮЗ отмель')
+        .replace(/Pier Pilings \/ Weed Fringe/g, 'Сваи пирсов / Край травы')
+        .replace(/West Reed Ecotone/g, 'Кромка западного камыша')
+        .replace(/Reed Gaps \/ SW Shelf/g, 'Окна камыша / ЮЗ отмель')
+        .replace(/Weed \/ Pier Drop/g, 'Свал у травы / Пирсов')
+        .replace(/Piers \/ Reed Fringe/g, 'Пирсы / Край камыша')
+        .replace(/Cover \/ Piers/g, 'Укрытия / Пирсы')
+        .replace(/Brush Coves \/ Flats/g, 'Кусты заливов / Мели')
+        .replace(/Creek Shelves/g, 'Полки ручьёв')
+        .replace(/Shelf Edges \/ Brush/g, 'Бровки полок / Кусты')
+        .replace(/Inner\/Outer Weed Margin/g, 'Кромки травы')
+        .replace(/Sheltered Cove Breaks/g, 'Бровки тихих заливов')
         .replace(/Twilight Ledges/g, 'Сумеречные бровки')
         .replace(/Twilight Drop/g, 'Сумеречный свал')
         .replace(/Lower Ledges/g, 'Нижние бровки')
@@ -1092,6 +1257,20 @@
         .replace(/\bwindy\b/g, 'ветрено');
     } else if (l === 'ka') {
       out = out
+        .replace(/West Reed Drop \/ Piers/g, 'დას. ლერწმის ვარდნა / პიერსები')
+        .replace(/Central Bowl \/ East Drop/g, 'ცენტრალური თასი / აღმ. ვარდნა')
+        .replace(/East Piers \/ SW Shelf/g, 'აღმ. პიერსები / სდ თარო')
+        .replace(/Pier Pilings \/ Weed Fringe/g, 'ხიმინჯები / ბალახის კიდე')
+        .replace(/West Reed Ecotone/g, 'დას. ლერწმის საზღვარი')
+        .replace(/Reed Gaps \/ SW Shelf/g, 'ლერწმის ჯიბე / სდ თარო')
+        .replace(/Weed \/ Pier Drop/g, 'ბალახის / პიერსის ვარდნა')
+        .replace(/Piers \/ Reed Fringe/g, 'პიერსები / ლერწმის კიდე')
+        .replace(/Cover \/ Piers/g, 'ბალახი / პიერსები')
+        .replace(/Brush Coves \/ Flats/g, 'ბუჩქნარის ყურეები / მეჩხერი')
+        .replace(/Creek Shelves/g, 'ხევის თაროები')
+        .replace(/Shelf Edges \/ Brush/g, 'თაროების კიდე / ბუჩქნარი')
+        .replace(/Inner\/Outer Weed Margin/g, 'ბალახის შიდა/გარე კიდე')
+        .replace(/Sheltered Cove Breaks/g, 'დაცული ყურის გარდატეხები')
         .replace(/Twilight Ledges/g, 'ბინდის თაროები')
         .replace(/Twilight Drop/g, 'ბინდის ვარდნა')
         .replace(/Lower Ledges/g, 'ქვედა თაროები')

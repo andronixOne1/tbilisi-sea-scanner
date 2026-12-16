@@ -39,6 +39,7 @@
     const isTbilisiSea = lakeId === 'tbilisi_sea';
     const isLisi = lakeId === 'lisi_lake';
     const isTurtle = lakeId === 'turtle_lake';
+    const isBazaleti = lakeId === 'bazaleti_lake';
     const isAlgeti = lakeId === 'algeti_reservoir';
 
     const cols = (isTbilisiSea || isAlgeti) ? 340 : 280;
@@ -166,6 +167,7 @@
     const weedDensity = new Float32Array(total);
     const weedEdgeScore = new Float32Array(total);
     const hardBottom = new Float32Array(total);
+    const pierProximity = new Float32Array(total);
     const shoreNx = new Float32Array(total);
     const shoreNy = new Float32Array(total);
     const inflowWeight = new Float32Array(total);
@@ -305,7 +307,7 @@
           baseTurbidity[idx] = Math.max(0.10, Math.min(0.95, mainClear + inflowHaze + sandyFog));
           hardBottom[idx] = Math.max(0.05, Math.min(1, hard * (1 - wDens * 0.78) * (1 - sandy * 0.55)));
         } else {
-          // Multi-lake calibration (Lisi Lake, Turtle Lake / Kus Tba, Algeti Reservoir)
+          // Multi-lake calibration (Lisi Lake, Turtle Lake / Kus Tba, Bazaleti Lake, Algeti Reservoir)
           const [cLon, cLat] = toLonLat(px, py);
           const bSpanX = Math.max(1e-4, bounds.maxLon - bounds.minLon);
           const axisEast = Math.max(0, Math.min(1, (cLon - bounds.minLon) / bSpanX));
@@ -318,6 +320,12 @@
             const gorgeCap = 11.0 + axisEast * 46.5;
             smoothBase = gorgeCap * (1 - Math.exp(-dShore / (85 + axisEast * 45)));
             if (dShore < 28) smoothBase = Math.max(0.6, (dShore / 28) * (2.2 + axisEast * 4.0));
+          } else if (isBazaleti) {
+            // Bazaleti plateau tectonic basin: 0-7.0m bowl with gentle shelving shores
+            const bowlScale = 135;
+            const targetCap = 6.8;
+            smoothBase = targetCap * (1 - Math.exp(-dShore / bowlScale));
+            if (dShore < 22) smoothBase = Math.max(0.45, (dShore / 22) * 1.35);
           } else {
             const bowlScale = isLisi ? 85 : 32;
             const targetCap = isLisi ? 3.8 : 3.5;
@@ -328,7 +336,7 @@
           // IDW blend with digitized Deeper / limnological soundings
           let idwW = 0;
           let idwD = 0;
-          const idwSig = isAlgeti ? 280 : isLisi ? 95 : 42;
+          const idwSig = isAlgeti ? 280 : isBazaleti ? 165 : isLisi ? 95 : 42;
           for (let k = 0; k < sonarM.length; k++) {
             const dx = px - sonarM[k].x;
             const dy = py - sonarM[k].y;
@@ -343,12 +351,13 @@
           calcD = Math.max(0.4, Math.min(maxDepthCap, calcD + micro));
           depth[idx] = calcD;
 
-          // Pier proximity bonus for vertical hard structure (Lisi & Turtle wooden piers)
+          // Pier proximity bonus for vertical hard structure (Lisi, Turtle & Bazaleti wooden piers)
           let pierNear = 0;
           for (const pr of piersM) {
             const dp = distToPath(pr, px, py, false);
             if (dp < 45) pierNear = Math.max(pierNear, Math.exp(-0.5 * Math.pow(dp / 18, 2)));
           }
+          pierProximity[idx] = pierNear;
 
           if (isLisi) {
             // Lisi Lake: exact NAPR orthophoto weedlines & emergent reedbeds merged with OSM marsh polygons & piers
@@ -399,6 +408,41 @@
             baseTurbidity[idx] = Math.max(0.15, Math.min(0.55, 0.20 + reedDensity[idx] * 0.16 + infScore * 0.14));
             sandyFloor[idx] = 0.10;
             hardBottom[idx] = Math.max(0.12, Math.min(0.95, 0.30 + pierNear * 0.65 + (cLat > 41.7006 ? 0.25 : 0)));
+          } else if (isBazaleti) {
+            // Bazaleti Tectonic Plateau Lake (879m ASL, max 7.0m): NAPR z=17 west emergent reeds + SW shallow shelf + 10 East resort piers
+            const orthoSample = sampleOrthoVegAt(cLon, cLat);
+            const westBias = Math.max(0, (44.6775 - cLon) / 0.0075);
+            const shallowWestBelt = Math.max(0, Math.min(1, (2.4 - calcD) / 1.5)) * (0.25 + 0.65 * westBias);
+            let bReed = orthoSample && orthoSample.val === 2 ? 0.94 : shallowWestBelt * 0.45;
+            let bWeed = orthoSample
+              ? (orthoSample.val === 2 ? 0.94 : orthoSample.val === 1 ? 0.80 : Math.max(0, (3.2 - calcD) / 2.2) * 0.22)
+              : shallowWestBelt * 0.55;
+            let bEdge = Math.max(
+              orthoSample ? orthoSample.edge * 0.92 : 0,
+              Math.exp(-0.5 * Math.pow((calcD - 2.6) / 0.75, 2)) * 0.55,
+              pierNear * 0.78
+            );
+            for (const cp of orthoCoverM) {
+              const dxC = px - cp.x;
+              const dyC = py - cp.y;
+              const maxRC = cp.rM * 1.45;
+              if (Math.abs(dxC) > maxRC || Math.abs(dyC) > maxRC) continue;
+              const dc = Math.hypot(dxC, dyC);
+              if (dc < maxRC) {
+                const w = Math.exp(-0.5 * Math.pow(dc / (cp.rM * 0.65), 2));
+                bReed = Math.max(bReed, cp.reed * w);
+                bWeed = Math.max(bWeed, cp.weed * w);
+                const rim = Math.exp(-0.5 * Math.pow((dc - cp.rM * 0.85) / (cp.rM * 0.28), 2));
+                bEdge = Math.max(bEdge, rim * 0.84);
+              }
+            }
+            const orthoReed = Boolean(orthoSample && orthoSample.val === 2);
+            reedDensity[idx] = Math.max(0, Math.min(0.95, bReed * (1 - pierNear * 0.65)));
+            weedDensity[idx] = Math.max(reedDensity[idx], Math.min(0.95, bWeed * (1 - pierNear * 0.42)));
+            weedEdgeScore[idx] = Math.min(1, bEdge);
+            baseTurbidity[idx] = Math.max(0.15, Math.min(0.62, 0.20 + reedDensity[idx] * 0.18 + Math.max(0, (2.2 - calcD) / 2.2) * 0.12));
+            sandyFloor[idx] = (cLon > 44.6820 && !orthoReed) ? 0.35 : 0.18;
+            hardBottom[idx] = Math.max(0.10, Math.min(0.94, 0.28 + pierNear * 0.65 + (cLon > 44.6820 && !orthoReed ? 0.40 : 0) - reedDensity[idx] * 0.18));
           } else {
             // Algeti Canyon Reservoir: NAPR z=17 flooded delta brush, creek arm shelves, NE islet bay & rocky gorge walls
             const orthoSample = sampleOrthoVegAt(cLon, cLat);
@@ -756,7 +800,7 @@
       lakeId, ecoType, maxDepthCap, lakeSpanM, lakeConfig: data,
       polyM, landmarkM, reedPolygonsM, piersM,
       inside, shoreDist, depth, slope, weedDensity, weedEdgeScore, reedDensity,
-      hardBottom, shoreNx, shoreNy, inflowWeight, nwCoolingWeight, basinFactor,
+      hardBottom, pierProximity, shoreNx, shoreNy, inflowWeight, nwCoolingWeight, basinFactor,
       baseTurbidity, sandyFloor,
       getCustomSonarCount: () => customSonarCount,
       blendSonarPoints,

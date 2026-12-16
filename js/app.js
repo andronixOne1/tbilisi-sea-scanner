@@ -11,7 +11,17 @@
   const tr = (k, v) => I18N.t(k, v);
   const loc = (s) => I18N.localizeText(s);
   const lakeDisplayName = (cfg) => tr(`lake_full_${cfg.id || 'tbilisi_sea'}`);
-  const speciesDisplayName = (spId) => tr(`sp_${spId}_full`);
+  const speciesDisplayName = (spId) => tr(`sp_${spId === 'perch' ? 'big_perch' : spId}_full`);
+  const defaultSonarStatusLabel = (id) => {
+    const map = {
+      algeti_reservoir: 'Fish Deeper Canyon Overlay',
+      turtle_lake: 'Calibrated 0–3.6m (Deeper Filtered)',
+      lisi_lake: 'OSM Reedbeds + 0–4m Basin',
+      bazaleti_lake: 'Plateau 0–7m · NAPR Reeds & Piers',
+      tbilisi_sea: 'C-MAP Genesis + Fish Deeper Unified'
+    };
+    return loc(map[id] || map.tbilisi_sea);
+  };
   const unitM = () => (I18N.getLang() === 'ru' ? 'м' : I18N.getLang() === 'ka' ? 'მ' : 'm');
   const unitKmh = () => (I18N.getLang() === 'ru' ? 'км/ч' : I18N.getLang() === 'ka' ? 'კმ/სთ' : 'km/h');
 
@@ -316,7 +326,10 @@
     regimeBadge.className = limno.regime === 'summer_stratified' ? 'badge warn' : 'badge';
 
     document.getElementById('targetDepthBadge').textContent = loc(res.targetDepthLabel);
-    document.getElementById('speciesDriverBox').innerHTML = `<strong>${spDisplay} (${res.meta.sizeTag}):</strong> ${loc(res.keyDriverNote)}`;
+    const guildHtml = res.guildNote
+      ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(148,163,184,0.14);font-size:10.5px;color:#93c5fd">${loc(res.guildNote)}</div>`
+      : '';
+    document.getElementById('speciesDriverBox').innerHTML = `<strong>${spDisplay} (${res.meta.sizeTag}):</strong> ${loc(res.keyDriverNote)}${guildHtml}`;
 
     // Fish Activity & Spawning Card
     if (res.activity) {
@@ -537,12 +550,12 @@
 
   function applyLakeMetadataUI() {
     const cfg = state.lakeConfig;
-    const allowed = cfg.speciesAllowed || ['large_pike', 'small_pike', 'perch', 'zander'];
+    const allowed = cfg.speciesAllowed || ['large_pike', 'small_pike', 'big_perch', 'small_perch', 'zander'];
     if (!allowed.includes(state.speciesId)) {
       state.speciesId = allowed[0];
     }
 
-    const markMap = { tbilisi_sea: 'TS', lisi_lake: 'LS', turtle_lake: 'TL', algeti_reservoir: 'AG' };
+    const markMap = { tbilisi_sea: 'TS', lisi_lake: 'LS', turtle_lake: 'TL', bazaleti_lake: 'BZ', algeti_reservoir: 'AG' };
     document.getElementById('brandMark').textContent = markMap[cfg.id] || 'TS';
     document.getElementById('brandTitle').textContent = `${lakeDisplayName(cfg)} ${tr('scanner_sub_suffix')}`;
     document.getElementById('brandSub').textContent = loc(cfg.subtitle);
@@ -568,15 +581,9 @@
     if (emptyEl && !state.clickedSpot) {
       emptyEl.textContent = tr('click_empty_tpl', { lake: lakeDisplayName(cfg) });
     }
-    const statusMap = {
-      algeti_reservoir: loc('Fish Deeper Canyon Overlay'),
-      turtle_lake: loc('Calibrated 0–3.6m (Deeper Filtered)'),
-      lisi_lake: loc('OSM Reedbeds + 0–4m Basin'),
-      tbilisi_sea: loc('C-MAP Genesis + Fish Deeper Unified')
-    };
     const smsEl = document.getElementById('sonarMergeStatus');
     if (smsEl && document.getElementById('btnClearSonar')?.style.display === 'none') {
-      smsEl.textContent = statusMap[cfg.id] || statusMap.tbilisi_sea;
+      smsEl.textContent = defaultSonarStatusLabel(cfg.id);
     }
   }
 
@@ -606,13 +613,7 @@
           document.getElementById('btnClearSonar').style.display = 'inline-block';
         }
       } else {
-        document.getElementById('sonarMergeStatus').textContent = newLakeId === 'algeti_reservoir'
-          ? 'Fish Deeper Canyon Overlay'
-          : newLakeId === 'turtle_lake'
-            ? 'Calibrated 0–3.6m (Deeper Filtered)'
-            : newLakeId === 'lisi_lake'
-              ? 'OSM Reedbeds + 0–4m Basin'
-              : 'C-MAP Genesis + Fish Deeper Unified';
+        document.getElementById('sonarMergeStatus').textContent = defaultSonarStatusLabel(newLakeId);
         document.getElementById('btnClearSonar').style.display = 'none';
       }
     } catch (_) {}
@@ -1074,13 +1075,7 @@
         try { localStorage.setItem(storeKey, JSON.stringify(pts.slice(0, 4000))); } catch (_) {}
       }
     } else {
-      statusEl.textContent = state.lakeId === 'algeti_reservoir'
-        ? 'Fish Deeper Canyon Overlay'
-        : state.lakeId === 'turtle_lake'
-          ? 'Calibrated 0–3.6m (Deeper Filtered)'
-          : state.lakeId === 'lisi_lake'
-            ? 'OSM Reedbeds + 0–4m Basin'
-            : 'C-MAP Genesis + Fish Deeper Unified';
+      statusEl.textContent = defaultSonarStatusLabel(state.lakeId);
       clearEl.style.display = 'none';
       if (persist) {
         try { localStorage.removeItem(storeKey); } catch (_) {}

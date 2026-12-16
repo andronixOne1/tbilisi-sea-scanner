@@ -1578,7 +1578,8 @@ select.sim-select {
 
 .install-steps {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 2px;
+  list-style: none;
   font-size: 11px;
   color: #cbd5e1;
   line-height: 1.48;

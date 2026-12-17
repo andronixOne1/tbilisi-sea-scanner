@@ -655,6 +655,73 @@
             ctx.fill();
           }
         }
+
+        // 6a. Subtle Shoreline Wind-Wrapping Filaments around coves, capes & hill lee edges
+        if (cloudResult && Array.isArray(cloudResult.shoreSpots) && cloudResult.shoreSpots.length > 6 && limno.liveWindSpeed >= 2.0) {
+          const spots = cloudResult.shoreSpots;
+          const sn = spots.length;
+          const pxPerSeg = Math.max(2, (spots[0].len || 25) * view.zoom);
+          const stride = Math.max(1, Math.round(46 / pxPerSeg)); // space particles ~46px along visible shoreline
+          const edgeOffsetM = 11 / Math.max(0.04, view.zoom); // sit subtly 11px inside water edge
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (let i = 0; i < sn; i += stride) {
+            const s0 = spots[i];
+            const sMid = spots[(i + 1) % sn];
+            const sFar = spots[(i + 2) % sn];
+            if (s0.fx == null || s0.fy == null) continue;
+
+            const effRatio = Math.min(1.25, (s0.effWind ?? limno.liveWindSpeed) / 24);
+            const flowSpeed = 0.45 + effRatio * 1.45;
+            const tPhase = (animPhase * flowSpeed + i * 0.37) % 1;
+            // Smooth fade-in and fade-out lifecycle along the ribbon
+            const lifeAlpha = Math.sin(tPhase * Math.PI);
+            const baseAlpha = s0.tier === 'best'
+              ? (0.14 + effRatio * 0.14)
+              : s0.tier === 'okay'
+                ? (0.24 + effRatio * 0.22)
+                : (0.30 + effRatio * 0.26);
+            const alpha = Math.min(0.62, baseAlpha * lifeAlpha);
+            if (alpha < 0.04) continue;
+
+            const [x0, y0] = worldToScreen(s0.mx + s0.nx * edgeOffsetM, s0.my + s0.ny * edgeOffsetM);
+            if (x0 < -40 || x0 > w + 40 || y0 < -40 || y0 > h + 40) continue;
+
+            // Glide along wrapped vector (fx, -fy in screen space) curving smoothly through neighboring edge flow
+            const ribbonLen = 14 + Math.min(20, effRatio * 18);
+            const travel = (tPhase - 0.35) * ribbonLen * 0.85;
+            const fx1 = s0.fx, fy1 = -s0.fy;
+            const fx2 = ((sMid.fx ?? s0.fx) + (sFar.fx ?? s0.fx)) * 0.5;
+            const fy2 = -(((sMid.fy ?? s0.fy) + (sFar.fy ?? s0.fy)) * 0.5);
+            const ax = x0 + fx1 * travel;
+            const ay = y0 + fy1 * travel;
+            const cx = ax + fx1 * (ribbonLen * 0.55);
+            const cy = ay + fy1 * (ribbonLen * 0.55);
+            const bx = cx + fx2 * (ribbonLen * 0.55);
+            const by = cy + fy2 * (ribbonLen * 0.55);
+
+            ctx.strokeStyle = s0.tier === 'best'
+              ? `rgba(167, 243, 208, ${alpha.toFixed(3)})`
+              : s0.tier === 'okay'
+                ? `rgba(224, 242, 254, ${alpha.toFixed(3)})`
+                : `rgba(254, 215, 170, ${alpha.toFixed(3)})`;
+            ctx.lineWidth = s0.tier === 'best' ? 1.15 : 1.45;
+            ctx.beginPath();
+            ctx.moveTo(ax, ay);
+            ctx.quadraticCurveTo(cx, cy, bx, by);
+            ctx.stroke();
+
+            // Delicate tip chevron
+            const tipAng = Math.atan2(by - cy, bx - cx);
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx - 4.2 * Math.cos(tipAng - 0.55), by - 4.2 * Math.sin(tipAng - 0.55));
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx - 4.2 * Math.cos(tipAng + 0.55), by - 4.2 * Math.sin(tipAng + 0.55));
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
       }
 
       ctx.restore(); // End shoreline clip

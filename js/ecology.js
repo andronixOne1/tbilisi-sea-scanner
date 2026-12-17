@@ -1412,6 +1412,21 @@
         rawScore = backWindDot * dirWeight + shelterBonus - wavePenalty - capePenalty - bayFunnel - wrapPenalty + (shoreQuality - 0.28) * 0.22;
       }
 
+      // Local wrapped boundary-layer flow vector along/around shoreline surface
+      let tx = -ny;
+      let ty = nx;
+      if (wx * tx + wy * ty < 0) {
+        tx = -tx;
+        ty = -ty;
+      }
+      const alignTan = Math.max(0, wx * tx + wy * ty);
+      const wrapBend = Math.min(0.95, 0.42 + capeExposure * 0.45 + coveShelter * 0.25 + (1 - Math.abs(backWindDot)) * 0.35);
+      let fxRaw = wx * (1 - wrapBend * 0.62) + tx * (0.28 + 0.72 * alignTan) * wrapBend;
+      let fyRaw = wy * (1 - wrapBend * 0.62) + ty * (0.28 + 0.72 * alignTan) * wrapBend;
+      const fNorm = Math.hypot(fxRaw, fyRaw) || 1;
+      fxRaw /= fNorm;
+      fyRaw /= fNorm;
+
       rawEval[i] = {
         rawScore,
         backWindDot,
@@ -1419,7 +1434,9 @@
         coveShelter,
         capeExposure,
         shoreWaveM,
-        effWindAtBank
+        effWindAtBank,
+        fx: fxRaw,
+        fy: fyRaw
       };
     }
 
@@ -1429,7 +1446,7 @@
     const out = [];
 
     for (let i = 0; i < n; i++) {
-      let sumScore = 0, sumDot = 0, sumShelt = 0, sumWave = 0, sumWrapWind = 0, wTot = 0;
+      let sumScore = 0, sumDot = 0, sumShelt = 0, sumWave = 0, sumWrapWind = 0, sumFx = 0, sumFy = 0, wTot = 0;
       const sCenter = cumS[i];
 
       const addSample = (idx, weight) => {
@@ -1439,6 +1456,8 @@
         sumShelt += ev.netShelter * weight;
         sumWave += ev.shoreWaveM * weight;
         sumWrapWind += ev.effWindAtBank * weight;
+        sumFx += ev.fx * weight;
+        sumFy += ev.fy * weight;
         wTot += weight;
       };
       addSample(i, 1.0);
@@ -1459,6 +1478,9 @@
       const avgShelt = sumShelt / wTot;
       const avgWaveM = sumWave / wTot;
       const avgEffWind = sumWrapWind / wTot;
+      const fLen = Math.hypot(sumFx, sumFy) || 1;
+      const avgFx = sumFx / fLen;
+      const avgFy = sumFy / fLen;
 
       // 3-Tier Classification: 'best' (Green), 'okay' (Yellow), 'bad' (Red)
       let tier = 'bad';
@@ -1492,6 +1514,9 @@
         ay: segs[i].ay,
         bx: segs[i].bx,
         by: segs[i].by,
+        mx: segs[i].mx,
+        my: segs[i].my,
+        len: segs[i].len,
         nx: segs[i].nx,
         ny: segs[i].ny,
         anx: vna[0],
@@ -1501,7 +1526,10 @@
         tier,
         backWindDot: Number(avgDot.toFixed(2)),
         ridgeShelter: Number(avgShelt.toFixed(2)),
-        shoreWaveM: Number(avgWaveM.toFixed(2))
+        shoreWaveM: Number(avgWaveM.toFixed(2)),
+        effWind: Number(avgEffWind.toFixed(1)),
+        fx: Number(avgFx.toFixed(3)),
+        fy: Number(avgFy.toFixed(3))
       });
     }
     return out;

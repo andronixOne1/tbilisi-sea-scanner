@@ -801,10 +801,35 @@
 
   const btnToggleLayers = document.getElementById('btnToggleLayers');
   const hudLayersBox = document.getElementById('hudLayersBox');
+  const btnToggleLegend = document.getElementById('btnToggleLegend');
+  const hudLegendBox = document.getElementById('hudLegendBox');
+  const syncOverlayPillLabels = () => {
+    if (btnToggleLayers && hudLayersBox) {
+      btnToggleLayers.textContent = hudLayersBox.classList.contains('collapsed-mobile') ? tr('layers_btn_open') : tr('layers_btn_close');
+    }
+    if (btnToggleLegend && hudLegendBox) {
+      btnToggleLegend.textContent = hudLegendBox.classList.contains('collapsed-mobile') ? tr('legend_btn_open') : tr('legend_btn_close');
+    }
+  };
   if (btnToggleLayers && hudLayersBox) {
     btnToggleLayers.addEventListener('click', () => {
       const collapsed = hudLayersBox.classList.toggle('collapsed-mobile');
-      btnToggleLayers.textContent = collapsed ? tr('layers_btn_open') : tr('layers_btn_close');
+      if (!collapsed && hudLegendBox) hudLegendBox.classList.add('collapsed-mobile');
+      syncOverlayPillLabels();
+    });
+  }
+  if (btnToggleLegend && hudLegendBox) {
+    btnToggleLegend.addEventListener('click', () => {
+      const collapsed = hudLegendBox.classList.toggle('collapsed-mobile');
+      if (!collapsed && hudLayersBox) hudLayersBox.classList.add('collapsed-mobile');
+      syncOverlayPillLabels();
+    });
+  }
+  const btnScrollForecast = document.getElementById('btnScrollForecast');
+  if (btnScrollForecast) {
+    btnScrollForecast.addEventListener('click', () => {
+      const target = document.getElementById('activityCard') || document.querySelector('.sidebar');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
 
@@ -1483,6 +1508,7 @@
       I18N.setLang(btn.dataset.lang);
       I18N.applyDOMTranslations();
       syncMobileNavMode();
+      syncOverlayPillLabels();
       syncGpsButtonUI();
       applyLakeMetadataUI();
       updateUI();
@@ -1582,8 +1608,12 @@
     const compassReadout = document.getElementById('compassReadout');
     if (!compassCanvas || !compassReadout) return;
 
+    const compassBox = document.getElementById('compassHud');
     const target = getActiveTargetPoint();
     const hasGps = !!(state.gpsEnabled && state.userLocation && Number.isFinite(state.userLocation.lat));
+    if (compassBox) {
+      compassBox.classList.toggle('compass-idle-hidden', !target && !hasGps);
+    }
     const origin = hasGps
       ? state.userLocation
       : (state.lakeConfig && state.lakeConfig.center) || { lat: 41.742, lon: 44.855 };
@@ -1799,7 +1829,7 @@
   updateCompassHUD();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=19').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=20').catch(() => {});
   }
   const installModal = document.getElementById('installAppModal');
   const btnInstallApp = document.getElementById('btnInstallApp');

@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Fish Scanner" />
-  <link rel="manifest" href="manifest.webmanifest?v=19" />
+  <link rel="manifest" href="manifest.webmanifest?v=20" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
-  <link rel="stylesheet" href="styles.css?v=19" />
+  <link rel="stylesheet" href="styles.css?v=20" />
 </head>
 <body>
   <div class="app-shell">
@@ -82,44 +82,49 @@
         <main class="map-stage" id="mapStage">
         <canvas id="chartCanvas"></canvas>
 
-        <!-- Cloud & Bathymetry Legend -->
-        <div class="hud-box hud-legend">
-          <div class="hud-title" id="legendSpeciesTitle">Large Pike Concentration Clouds</div>
-          <div class="cloud-ramp" id="cloudRampBar"></div>
-          <div class="ramp-labels">
-            <span data-i18n="ramp_low">Low (Sparse)</span>
-            <span data-i18n="ramp_med">Medium</span>
-            <span data-i18n="ramp_peak">Peak Core</span>
+        <!-- Cloud & Bathymetry Legend (collapsible pill on mobile) -->
+        <div class="hud-box hud-legend collapsed-mobile" id="hudLegendBox">
+          <div class="hud-legend-head">
+            <div class="hud-title" id="legendSpeciesTitle">Large Pike Concentration Clouds</div>
+            <button class="btn-legend-toggle" id="btnToggleLegend" type="button" data-i18n="legend_btn_open">Legend ▾</button>
           </div>
-          <div class="legend-swatches">
-            <div class="swatch-item">
-              <span class="swatch-box" style="background:rgba(132,204,22,0.8)"></span>
-              <span id="legendWeedLabel">15–50m Weed Edge</span>
+          <div class="hud-legend-body">
+            <div class="cloud-ramp" id="cloudRampBar"></div>
+            <div class="ramp-labels">
+              <span data-i18n="ramp_low">Low (Sparse)</span>
+              <span data-i18n="ramp_med">Medium</span>
+              <span data-i18n="ramp_peak">Peak Core</span>
             </div>
-            <div class="swatch-item">
-              <span class="swatch-box" style="background:rgba(214,186,132,0.75)"></span>
-              <span data-i18n="legend_sandy_fog">Sandy Fog</span>
+            <div class="legend-swatches">
+              <div class="swatch-item">
+                <span class="swatch-box" style="background:rgba(132,204,22,0.8)"></span>
+                <span id="legendWeedLabel">15–50m Weed Edge</span>
+              </div>
+              <div class="swatch-item">
+                <span class="swatch-box" style="background:rgba(214,186,132,0.75)"></span>
+                <span data-i18n="legend_sandy_fog">Sandy Fog</span>
+              </div>
+              <div class="swatch-item">
+                <span class="swatch-box" style="background:#0f5496"></span>
+                <span id="legendDepthLabel">0–45m</span>
+              </div>
+              <div class="swatch-item">
+                <span class="swatch-box" style="background:transparent;border:2px solid #22c55e"></span>
+                <span data-i18n="legend_best_shore">Best Shore</span>
+              </div>
+              <div class="swatch-item">
+                <span class="swatch-box" style="background:transparent;border:2px solid #facc15"></span>
+                <span data-i18n="legend_okay_shore">Okay Shore</span>
+              </div>
+              <div class="swatch-item">
+                <span class="swatch-box" style="background:transparent;border:2px solid #ef4444"></span>
+                <span data-i18n="legend_bad_shore">Bad Shore</span>
+              </div>
             </div>
-            <div class="swatch-item">
-              <span class="swatch-box" style="background:#0f5496"></span>
-              <span id="legendDepthLabel">0–45m</span>
+            <div id="waterLevelRow" style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(148,163,184,0.16);font-size:10px;color:#7dd3fc;display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <span data-i18n="wl_corrected_lbl">Water Level Sync:</span>
+              <strong id="waterLevelDateText" style="color:#e0f2fe;font-weight:700">--</strong>
             </div>
-            <div class="swatch-item">
-              <span class="swatch-box" style="background:transparent;border:2px solid #22c55e"></span>
-              <span data-i18n="legend_best_shore">Best Shore</span>
-            </div>
-            <div class="swatch-item">
-              <span class="swatch-box" style="background:transparent;border:2px solid #facc15"></span>
-              <span data-i18n="legend_okay_shore">Okay Shore</span>
-            </div>
-            <div class="swatch-item">
-              <span class="swatch-box" style="background:transparent;border:2px solid #ef4444"></span>
-              <span data-i18n="legend_bad_shore">Bad Shore</span>
-            </div>
-          </div>
-          <div id="waterLevelRow" style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(148,163,184,0.16);font-size:10px;color:#7dd3fc;display:flex;justify-content:space-between;align-items:center;gap:6px">
-            <span data-i18n="wl_corrected_lbl">Water Level Sync:</span>
-            <strong id="waterLevelDateText" style="color:#e0f2fe;font-weight:700">--</strong>
           </div>
         </div>
 
@@ -200,6 +205,7 @@
             </div>
             <div class="time-dock-actions">
               <button class="btn-now active" id="btnTodNow" type="button" data-i18n="btn_now_live">Now (Live)</button>
+              <button class="btn-forecast-jump" id="btnScrollForecast" type="button" data-i18n="btn_forecast_jump">Forecast ▾</button>
             </div>
           </div>
           <div class="time-slider-wrap">
@@ -560,14 +566,14 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js" defer></script>
-  <script src="js/i18n.js?v=19"></script>
-  <script src="js/tbilisi_data.js?v=19"></script>
-  <script src="js/lakes_data.js?v=19"></script>
-  <script src="js/bathymetry.js?v=19"></script>
-  <script src="js/weather.js?v=19"></script>
-  <script src="js/ecology.js?v=19"></script>
-  <script src="js/renderer.js?v=19"></script>
-  <script src="js/location_ar.js?v=19"></script>
-  <script src="js/app.js?v=19"></script>
+  <script src="js/i18n.js?v=20"></script>
+  <script src="js/tbilisi_data.js?v=20"></script>
+  <script src="js/lakes_data.js?v=20"></script>
+  <script src="js/bathymetry.js?v=20"></script>
+  <script src="js/weather.js?v=20"></script>
+  <script src="js/ecology.js?v=20"></script>
+  <script src="js/renderer.js?v=20"></script>
+  <script src="js/location_ar.js?v=20"></script>
+  <script src="js/app.js?v=20"></script>
 </body>
 </html>

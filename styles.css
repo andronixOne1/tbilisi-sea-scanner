@@ -1254,6 +1254,16 @@ select.sim-select {
   .hud-sonar {
     display: none;
   }
+  .hud-compass {
+    bottom: 10px;
+    right: 10px;
+    left: auto;
+    padding: 5px 6px;
+  }
+  #compassCanvas {
+    width: 68px;
+    height: 68px;
+  }
 }
 
 /* Log Experience Button & Next Window Box */
@@ -1661,4 +1671,175 @@ select.sim-select {
 
 .tod-dock {
   padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+/* Live GPS Toggle, AR Button, Aiming Compass HUD & Fullscreen AR Overlay */
+.btn-gps,
+.btn-ar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.30);
+  transition: all 0.15s ease;
+}
+
+.btn-gps:hover,
+.btn-ar:hover {
+  border-color: var(--border-bright);
+  color: #fff;
+}
+
+.btn-gps.active {
+  color: #ecfdf5;
+  background: rgba(16, 185, 129, 0.24);
+  border-color: rgba(52, 211, 153, 0.72);
+}
+
+.gps-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-gps.active .gps-dot {
+  background: #22c55e;
+  box-shadow: 0 0 8px #22c55e;
+  animation: pulseDot 1.6s infinite;
+}
+
+.btn-ar {
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.hud-compass {
+  bottom: 48px;
+  left: 12px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  z-index: 6;
+}
+
+#compassCanvas {
+  width: 84px;
+  height: 84px;
+  display: block;
+}
+
+.compass-readout {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #7dd3fc;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.compass-readout.locked {
+  color: #4ade80;
+}
+
+.ar-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  background: #04070f;
+  display: none;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.ar-overlay.open {
+  display: block;
+}
+
+.ar-video,
+.ar-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ar-video {
+  object-fit: cover;
+}
+
+.ar-canvas {
+  z-index: 2;
+}
+
+.ar-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) 12px 8px;
+  background: linear-gradient(180deg, rgba(4, 7, 15, 0.85), rgba(4, 7, 15, 0));
+}
+
+.ar-top-left,
+.ar-top-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ar-title-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.25);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.ar-sim-pill {
+  font-size: 10px;
+  font-weight: 600;
+  color: #fde047;
+  background: rgba(234, 179, 8, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.4);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.ar-bottombar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(0deg, rgba(4, 7, 15, 0.88), rgba(4, 7, 15, 0));
+  text-align: center;
+  pointer-events: none;
+}
+
+.ar-status-text {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #cbd5e1;
 }

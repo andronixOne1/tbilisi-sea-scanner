@@ -63,6 +63,11 @@
     fiveDayOpen: false,
     baseMapMode: 'napr',
     animPhase: 0,
+    gpsEnabled: false,
+    userLocation: null,
+    phoneHeading: null,
+    pitchDeg: 0,
+    hasCompassSensor: false,
     layers: {
       clouds: true,
       shoreSpots: true,
@@ -228,6 +233,22 @@
       ? Math.max(2, Math.min(98, (sp.localThermocline / Math.max(1, sp.bottomDepth)) * 100))
       : null;
 
+    const useGpsDist = !!(state.gpsEnabled && state.userLocation && Number.isFinite(state.userLocation.lat) && window.TbilisiLocationAR);
+    let distHeroText = `${sp.shoreDistM} ${tr('shore_callout_suffix')}`;
+    let distKpiLabel = L.btmShore;
+    let distKpiSub = `${sp.shoreDistM}${L.offShore}`;
+    if (useGpsDist) {
+      const locAr = window.TbilisiLocationAR;
+      const dMeters = locAr.haversineMeters(state.userLocation.lat, state.userLocation.lon, sp.lat, sp.lon);
+      const brg = Math.round(locAr.bearingDeg(state.userLocation.lat, state.userLocation.lon, sp.lat, sp.lon));
+      const dFmt = locAr.formatDistance(dMeters, lang);
+      const fromWord = tr('from_you_suffix');
+      const card = I18N.trCardinal(window.TbilisiWeather.degToCardinal(brg));
+      distHeroText = `${dFmt} ${fromWord} · ${brg}° ${card}`;
+      distKpiLabel = lang === 'ru' ? 'Дно / От вас' : lang === 'ka' ? 'ფსკ. / თქვენგან' : 'Bottom / From You';
+      distKpiSub = `${dFmt} ${fromWord}`;
+    }
+
     body.innerHTML = `
       <div class="spot-headline">
         <div>
@@ -236,15 +257,15 @@
         </div>
         <div class="spot-hero-stack">
           <div class="spot-depth-hero">${sp.recMinZ.toFixed(1)}–${sp.recMaxZ.toFixed(1)} ${unitM()}</div>
-          <div class="spot-shore-sub">${sp.shoreDistM} ${tr('shore_callout_suffix')}</div>
+          <div class="spot-shore-sub">${distHeroText}</div>
         </div>
       </div>
 
       <div class="spot-subgrid">
         <div class="kpi">
-          <div class="kpi-label">${L.btmShore}</div>
+          <div class="kpi-label">${distKpiLabel}</div>
           <div class="kpi-val" style="font-size:12.5px">${sp.bottomDepth}${unitM()}</div>
-          <div class="kpi-sub">${sp.shoreDistM}${L.offShore}</div>
+          <div class="kpi-sub">${distKpiSub}</div>
         </div>
         <div class="kpi">
           <div class="kpi-label">${L.tempTgt}</div>
@@ -819,9 +840,24 @@
     const turb = state.cloudResult?.turbidityField ? state.cloudResult.turbidityField[sample.idx] : sample.baseTurbidity;
     const clarityStr = turb >= 0.58 ? loc('Heavy Sandy Fog') : turb >= 0.32 ? loc('Light Haze') : loc('Clear Water');
 
+    const shoreLblEl = document.getElementById('snShoreLabel');
+    const useGpsDist = !!(state.gpsEnabled && state.userLocation && Number.isFinite(state.userLocation.lat) && window.TbilisiLocationAR);
+    if (shoreLblEl) {
+      const k = useGpsDist ? 'sonar_dist_you' : 'sonar_shore';
+      shoreLblEl.setAttribute('data-i18n', k);
+      shoreLblEl.textContent = tr(k);
+    }
+
     document.getElementById('snCoords').textContent = `${sample.lat.toFixed(4)}°N, ${sample.lon.toFixed(4)}°E`;
     document.getElementById('snDepth').textContent = `${sample.depth.toFixed(1)} ${unitM()}`;
-    document.getElementById('snShore').textContent = `${Math.round(sample.shoreDist)} ${unitM()}`;
+    if (useGpsDist) {
+      const locAr = window.TbilisiLocationAR;
+      const dMeters = locAr.haversineMeters(state.userLocation.lat, state.userLocation.lon, sample.lat, sample.lon);
+      const brg = Math.round(locAr.bearingDeg(state.userLocation.lat, state.userLocation.lon, sample.lat, sample.lon));
+      document.getElementById('snShore').textContent = `${locAr.formatDistance(dMeters, I18N.getLang())} · ${brg}°`;
+    } else {
+      document.getElementById('snShore').textContent = `${Math.round(sample.shoreDist)} ${unitM()}`;
+    }
     document.getElementById('snTempDo').textContent = `${col.temp.toFixed(1)}°C · ${col.do.toFixed(1)} ${I18N.getLang() === 'ru' ? 'мг/л' : I18N.getLang() === 'ka' ? 'მგ/ლ' : 'mg/L'}`;
     document.getElementById('snClarity').textContent = `${clarityStr} (${Math.round(turb * 100)}%)`;
     document.getElementById('snConc').textContent = `${conc}%`;
@@ -1424,8 +1460,11 @@
       fieldLogs: getActiveLakeLogs(),
       selectedAreaRank: state.selectedAreaRank,
       baseMapMode: state.baseMapMode,
-      animPhase: state.animPhase
+      animPhase: state.animPhase,
+      userLocation: (state.gpsEnabled && state.userLocation) ? state.userLocation : null,
+      phoneHeading: state.phoneHeading
     });
+    updateCompassHUD();
     requestAnimationFrame(animate);
   }
 
@@ -1444,6 +1483,7 @@
       I18N.setLang(btn.dataset.lang);
       I18N.applyDOMTranslations();
       syncMobileNavMode();
+      syncGpsButtonUI();
       applyLakeMetadataUI();
       updateUI();
       if (state.clickedCoords) {
@@ -1475,8 +1515,291 @@
   setInterval(syncSentinel2, 12 * 3600 * 1000); // periodic Sentinel-2 & monthly water-level auto check
 
   // PWA Service Worker & Mobile Borderless Fullscreen Install Prompt (Android & iOS)
+  // Live GPS Sharing, Aiming Compass HUD & Fullscreen Camera AR Hotspots
+  const locAr = window.TbilisiLocationAR;
+  const sensorMgr = locAr ? locAr.createSensorManager((ev) => {
+    if (ev.type === 'orientation') {
+      if (ev.headingDeg != null) state.phoneHeading = ev.headingDeg;
+      if (ev.pitchDeg != null) state.pitchDeg = ev.pitchDeg;
+      state.hasCompassSensor = !!ev.hasCompass;
+    }
+  }) : null;
+
+  function syncGpsButtonUI() {
+    const btn = document.getElementById('btnLiveGps');
+    const txt = document.getElementById('btnLiveGpsText');
+    const shoreLbl = document.getElementById('snShoreLabel');
+    if (btn) {
+      btn.classList.toggle('active', state.gpsEnabled);
+      btn.setAttribute('aria-pressed', state.gpsEnabled ? 'true' : 'false');
+    }
+    if (txt) {
+      if (!state.gpsEnabled) {
+        txt.setAttribute('data-i18n', 'btn_gps_off');
+        txt.textContent = tr('btn_gps_off');
+      } else if (state.userLocation) {
+        txt.removeAttribute('data-i18n');
+        txt.textContent = `${tr('btn_gps_on')} (±${Math.round(state.userLocation.accuracyM || 10)}${unitM()})`;
+      } else {
+        txt.removeAttribute('data-i18n');
+        txt.textContent = `${tr('btn_gps_on')}...`;
+      }
+    }
+    if (shoreLbl) {
+      const useGps = !!(state.gpsEnabled && state.userLocation);
+      const k = useGps ? 'sonar_dist_you' : 'sonar_shore';
+      shoreLbl.setAttribute('data-i18n', k);
+      shoreLbl.textContent = tr(k);
+    }
+  }
+
+  function getActiveTargetPoint() {
+    if (state.clickedSpot) {
+      return {
+        lat: state.clickedSpot.lat,
+        lon: state.clickedSpot.lon,
+        label: state.clickedSpot.spotLabel,
+        depthLabel: `${state.clickedSpot.recMinZ.toFixed(1)}–${state.clickedSpot.recMaxZ.toFixed(1)}${unitM()}`
+      };
+    }
+    if (state.selectedAreaRank && state.cloudResult && state.cloudResult.suggestions) {
+      const a = state.cloudResult.suggestions.find((x) => x.rank === state.selectedAreaRank);
+      if (a) {
+        return {
+          lat: a.lat,
+          lon: a.lon,
+          label: a.areaName,
+          depthLabel: `${a.avgDepth}${unitM()}`
+        };
+      }
+    }
+    return null;
+  }
+
+  function updateCompassHUD() {
+    if (!locAr) return;
+    const compassCanvas = document.getElementById('compassCanvas');
+    const compassReadout = document.getElementById('compassReadout');
+    if (!compassCanvas || !compassReadout) return;
+
+    const target = getActiveTargetPoint();
+    const hasGps = !!(state.gpsEnabled && state.userLocation && Number.isFinite(state.userLocation.lat));
+    const origin = hasGps
+      ? state.userLocation
+      : (state.lakeConfig && state.lakeConfig.center) || { lat: 41.742, lon: 44.855 };
+    const phoneHdg = state.phoneHeading != null
+      ? state.phoneHeading
+      : (hasGps && state.userLocation.gpsHeadingDeg != null ? state.userLocation.gpsHeadingDeg : 0);
+
+    let tBearing = null;
+    let tDistM = null;
+    if (target) {
+      tBearing = locAr.bearingDeg(origin.lat, origin.lon, target.lat, target.lon);
+      tDistM = locAr.haversineMeters(origin.lat, origin.lon, target.lat, target.lon);
+    }
+
+    locAr.renderAimCompass(compassCanvas, {
+      hasTarget: !!target,
+      targetBearing: tBearing,
+      targetDistM: tDistM,
+      phoneHeading: phoneHdg,
+      hasCompassSensor: state.hasCompassSensor,
+      gpsActive: hasGps,
+      lang: I18N.getLang()
+    });
+
+    if (!target) {
+      compassReadout.classList.remove('locked');
+      compassReadout.textContent = tr('compass_idle');
+    } else {
+      const relDeg = locAr.shortestAngleDiff(tBearing, phoneHdg);
+      const isLocked = Math.abs(relDeg) <= 8;
+      const distStr = locAr.formatDistance(tDistM, I18N.getLang());
+      compassReadout.classList.toggle('locked', isLocked);
+      if (isLocked) {
+        compassReadout.textContent = `${distStr} · ${tr('compass_cast_lock')}`;
+      } else {
+        const card = I18N.trCardinal(window.TbilisiWeather.degToCardinal(tBearing));
+        compassReadout.textContent = `${hasGps ? '' : '~'}${distStr} · ${Math.round(tBearing)}° ${card}`;
+      }
+    }
+  }
+
+  function enableLiveGps(shouldCenter = false) {
+    if (!sensorMgr) return;
+    sensorMgr.requestCompassPermission().catch(() => {});
+    state.gpsEnabled = true;
+    syncGpsButtonUI();
+    sensorMgr.startGps(
+      (pos) => {
+        state.userLocation = pos;
+        syncGpsButtonUI();
+        renderClickedSpotCard();
+        if (state.clickedCoords) {
+          updateProbeReadout(state.clickedCoords.mx, state.clickedCoords.my);
+        }
+        if (shouldCenter && bath) {
+          const [mx, my] = bath.toMeters(pos.lon, pos.lat);
+          // Only auto-pan onto position if reasonably near the active lake (~6 km)
+          if (Math.hypot(mx, my) < 8000) {
+            renderer.view.cx = mx;
+            renderer.view.cy = my;
+          }
+          shouldCenter = false;
+        }
+      },
+      (err) => {
+        console.warn('Geolocation error:', err);
+        state.gpsEnabled = false;
+        state.userLocation = null;
+        sensorMgr.stopGps();
+        syncGpsButtonUI();
+        renderClickedSpotCard();
+        const msg = I18N.getLang() === 'ru'
+          ? 'Не удалось получить геолокацию (GPS). Разрешите доступ к местоположению в браузере.'
+          : I18N.getLang() === 'ka'
+            ? 'GPS მდებარეობის მიღება ვერ მოხერხდა. გთხოვთ დართოთ ლოკაციის ნებართვა ბრაუზერში.'
+            : 'Unable to read GPS location. Please allow location access in your browser.';
+        alert(msg);
+      }
+    );
+  }
+
+  function disableLiveGps() {
+    state.gpsEnabled = false;
+    state.userLocation = null;
+    if (sensorMgr) sensorMgr.stopGps();
+    syncGpsButtonUI();
+    renderClickedSpotCard();
+    if (state.clickedCoords) {
+      updateProbeReadout(state.clickedCoords.mx, state.clickedCoords.my);
+    }
+    updateCompassHUD();
+  }
+
+  const btnLiveGps = document.getElementById('btnLiveGps');
+  if (btnLiveGps) {
+    btnLiveGps.addEventListener('click', () => {
+      if (state.gpsEnabled) disableLiveGps();
+      else enableLiveGps(true);
+    });
+  }
+
+  const compassHud = document.getElementById('compassHud');
+  if (compassHud && sensorMgr) {
+    compassHud.addEventListener('click', () => {
+      sensorMgr.requestCompassPermission().catch(() => {});
+    });
+  }
+
+  // Fullscreen AR Hotspot Controller
+  const arCtrl = locAr ? locAr.createARController({
+    overlay: document.getElementById('arOverlay'),
+    video: document.getElementById('arVideo'),
+    canvas: document.getElementById('arCanvas'),
+    simBanner: document.getElementById('arSimBanner'),
+    onSelectHotspot: (hs) => {
+      if (!hs) return;
+      const [mx, my] = bath.toMeters(hs.lon, hs.lat);
+      state.clickedCoords = { mx, my };
+      state.selectedAreaRank = hs.rank || null;
+      recomputeModel();
+      updateProbeReadout(mx, my);
+      const stEl = document.getElementById('arStatusText');
+      if (stEl) {
+        stEl.textContent = `${hs.title} · ${locAr.formatDistance(hs.distM, I18N.getLang())} (${Math.round(hs.bearingDeg)}°)`;
+      }
+    },
+    getARData: () => {
+      const origin = (state.gpsEnabled && state.userLocation)
+        ? state.userLocation
+        : (state.lakeConfig && state.lakeConfig.center) || { lat: 41.742, lon: 44.855 };
+      const lang = I18N.getLang();
+      const hotspots = [];
+      const res = state.cloudResult;
+      const zoneWord = lang === 'ru' ? 'ЗОНА' : lang === 'ka' ? 'ზონა' : 'ZONE';
+
+      if (res && Array.isArray(res.suggestions)) {
+        for (const a of res.suggestions) {
+          hotspots.push({
+            kind: 'zone',
+            rank: a.rank,
+            lat: a.lat,
+            lon: a.lon,
+            title: `${zoneWord} ${a.rank} · ${a.concentrationPct}%`,
+            shortTitle: `${zoneWord} ${a.rank}`,
+            depthLabel: `${a.avgDepth}${unitM()}`,
+            distM: locAr.haversineMeters(origin.lat, origin.lon, a.lat, a.lon),
+            bearingDeg: locAr.bearingDeg(origin.lat, origin.lon, a.lat, a.lon)
+          });
+        }
+      }
+      if (state.clickedSpot) {
+        hotspots.push({
+          kind: 'clicked',
+          lat: state.clickedSpot.lat,
+          lon: state.clickedSpot.lon,
+          title: tr('ar_target_spot'),
+          shortTitle: tr('ar_target_short'),
+          depthLabel: `${state.clickedSpot.recMinZ.toFixed(1)}–${state.clickedSpot.recMaxZ.toFixed(1)}${unitM()}`,
+          distM: locAr.haversineMeters(origin.lat, origin.lon, state.clickedSpot.lat, state.clickedSpot.lon),
+          bearingDeg: locAr.bearingDeg(origin.lat, origin.lon, state.clickedSpot.lat, state.clickedSpot.lon)
+        });
+      }
+      return {
+        hotspots,
+        phoneHeading: state.phoneHeading,
+        pitchDeg: state.pitchDeg,
+        hasCompassSensor: state.hasCompassSensor,
+        accentColor: (res && res.meta && res.meta.accent) || '#38bdf8',
+        lang
+      };
+    }
+  }) : null;
+
+  const btnArMode = document.getElementById('btnArMode');
+  const btnArClose = document.getElementById('btnArClose');
+  const btnArLockNearest = document.getElementById('btnArLockNearest');
+  if (btnArMode && arCtrl) {
+    btnArMode.addEventListener('click', () => {
+      if (sensorMgr) sensorMgr.requestCompassPermission().catch(() => {});
+      if (!state.gpsEnabled) enableLiveGps(false);
+      const titleEl = document.getElementById('arTitlePill');
+      if (titleEl) {
+        const spName = speciesDisplayName(state.speciesId);
+        const pct = state.cloudResult?.activity?.activityScore ?? '--';
+        titleEl.textContent = `${lakeDisplayName(state.lakeConfig)} · ${spName} (${pct}%)`;
+      }
+      arCtrl.open(state.phoneHeading ?? 325);
+    });
+  }
+  if (btnArClose && arCtrl) {
+    btnArClose.addEventListener('click', () => arCtrl.close());
+  }
+  if (btnArLockNearest) {
+    btnArLockNearest.addEventListener('click', () => {
+      const top = state.cloudResult?.suggestions?.[0];
+      if (!top) return;
+      const [mx, my] = bath.toMeters(top.lon, top.lat);
+      state.clickedCoords = { mx, my };
+      state.selectedAreaRank = top.rank;
+      recomputeModel();
+      updateProbeReadout(mx, my);
+      const stEl = document.getElementById('arStatusText');
+      if (stEl && locAr) {
+        const origin = (state.gpsEnabled && state.userLocation) ? state.userLocation : state.lakeConfig.center;
+        const dm = locAr.haversineMeters(origin.lat, origin.lon, top.lat, top.lon);
+        const brg = Math.round(locAr.bearingDeg(origin.lat, origin.lon, top.lat, top.lon));
+        stEl.textContent = `${top.areaName} · ${locAr.formatDistance(dm, I18N.getLang())} (${brg}°)`;
+      }
+    });
+  }
+
+  syncGpsButtonUI();
+  updateCompassHUD();
+
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=18').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=19').catch(() => {});
   }
   const installModal = document.getElementById('installAppModal');
   const btnInstallApp = document.getElementById('btnInstallApp');

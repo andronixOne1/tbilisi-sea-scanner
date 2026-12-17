@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Fish Scanner" />
-  <link rel="manifest" href="manifest.webmanifest?v=18" />
+  <link rel="manifest" href="manifest.webmanifest?v=19" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>Tbilisi Sea Scanner — C-MAP Bathymetric & Live Habitat Cloud Mapper</title>
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body>
   <div class="app-shell">
@@ -57,6 +57,12 @@
           <button class="lang-btn" data-lang="ru" type="button">RU</button>
           <button class="lang-btn" data-lang="ka" type="button">KA</button>
         </div>
+        <button class="btn-gps" id="btnLiveGps" type="button" aria-pressed="false" data-i18n-title="gps_btn_title" title="Share live GPS location on map (off by default)">
+          <span class="gps-dot" aria-hidden="true"></span> <span id="btnLiveGpsText" data-i18n="btn_gps_off">GPS: Off</span>
+        </button>
+        <button class="btn-ar" id="btnArMode" type="button" data-i18n-title="ar_btn_title" title="Open live camera AR hotspot overlay">
+          <span aria-hidden="true">📷</span> <span data-i18n="btn_ar_mode">AR View</span>
+        </button>
         <button class="btn-install-app" id="btnInstallApp" type="button" data-i18n-title="install_app_title" title="Install as fullscreen mobile app without browser borders">
           <span aria-hidden="true">📲</span> <span data-i18n="btn_install_app">Install App</span>
         </button>
@@ -163,13 +169,19 @@
           2-Finger Nav
         </button>
 
+        <!-- Little Aiming Compass HUD (shows dot toward active point for casting) -->
+        <div class="hud-box hud-compass" id="compassHud" title="Tap to enable phone compass aiming">
+          <canvas id="compassCanvas" width="84" height="84"></canvas>
+          <div class="compass-readout" id="compassReadout" data-i18n="compass_idle">Tap spot</div>
+        </div>
+
         <!-- Live Sonar Cursor Readout -->
         <div class="hud-box hud-sonar" id="sonarBox">
           <div class="hud-title" data-i18n="sonar_probe">Sonar Cursor Probe</div>
           <div class="sonar-grid">
             <span class="sonar-k" data-i18n="sonar_pos">Position</span><span class="sonar-v" id="snCoords" data-i18n="sonar_hover">Hover lake...</span>
             <span class="sonar-k" data-i18n="sonar_depth">Depth</span><span class="sonar-v" id="snDepth">--</span>
-            <span class="sonar-k" data-i18n="sonar_shore">Shore Dist</span><span class="sonar-v" id="snShore">--</span>
+            <span class="sonar-k" id="snShoreLabel" data-i18n="sonar_shore">Shore Dist</span><span class="sonar-v" id="snShore">--</span>
             <span class="sonar-k" data-i18n="sonar_tempdo">Temp / DO</span><span class="sonar-v" id="snTempDo">--</span>
             <span class="sonar-k" data-i18n="sonar_clarity">Clarity</span><span class="sonar-v" id="snClarity">--</span>
             <span class="sonar-k" data-i18n="sonar_conc">Cloud Conc.</span><span class="sonar-v" id="snConc">--</span>
@@ -528,14 +540,34 @@
     </div>
   </div>
 
+  <!-- Fullscreen AR Camera Hotspot Overlay -->
+  <div class="ar-overlay" id="arOverlay" aria-hidden="true">
+    <video id="arVideo" class="ar-video" autoplay playsinline muted></video>
+    <canvas id="arCanvas" class="ar-canvas"></canvas>
+    <div class="ar-topbar">
+      <div class="ar-top-left">
+        <span class="ar-title-pill" id="arTitlePill">AR Hotspots</span>
+        <span class="ar-sim-pill" id="arSimBanner" style="display:none" data-i18n="ar_sim_mode">Camera unavailable · Drag to Pan</span>
+      </div>
+      <div class="ar-top-right">
+        <button class="btn-ghost" id="btnArLockNearest" type="button" data-i18n="ar_btn_lock_top">Target Zone 1</button>
+        <button class="btn-ghost" id="btnArClose" type="button" data-i18n="ar_btn_close">Exit AR</button>
+      </div>
+    </div>
+    <div class="ar-bottombar">
+      <div class="ar-status-text" id="arStatusText" data-i18n="ar_hint_pan">Point your phone across the lake to locate fish clouds</div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js" defer></script>
-  <script src="js/i18n.js?v=18"></script>
-  <script src="js/tbilisi_data.js?v=18"></script>
-  <script src="js/lakes_data.js?v=18"></script>
-  <script src="js/bathymetry.js?v=18"></script>
-  <script src="js/weather.js?v=18"></script>
-  <script src="js/ecology.js?v=18"></script>
-  <script src="js/renderer.js?v=18"></script>
-  <script src="js/app.js?v=18"></script>
+  <script src="js/i18n.js?v=19"></script>
+  <script src="js/tbilisi_data.js?v=19"></script>
+  <script src="js/lakes_data.js?v=19"></script>
+  <script src="js/bathymetry.js?v=19"></script>
+  <script src="js/weather.js?v=19"></script>
+  <script src="js/ecology.js?v=19"></script>
+  <script src="js/renderer.js?v=19"></script>
+  <script src="js/location_ar.js?v=19"></script>
+  <script src="js/app.js?v=19"></script>
 </body>
 </html>

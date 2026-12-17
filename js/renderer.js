@@ -429,7 +429,9 @@
         fieldLogs,
         selectedAreaRank,
         baseMapMode,
-        animPhase
+        animPhase,
+        userLocation,
+        phoneHeading
       } = state;
 
       const dpr = window.devicePixelRatio || 1;
@@ -943,12 +945,20 @@
         ctx.lineTo(cx, cy + 19);
         ctx.stroke();
 
-        // Depth + closest-shore distance callout pill right above reticle
+        // Depth + closest-shore OR distance-from-live-location callout pill right above reticle
         const dPrefix = tKey('depth_callout_prefix', 'DEPTH');
         const shSuffix = tKey('shore_callout_suffix', 'm to closest shore');
+        const fromYouSuffix = tKey('from_you_suffix', 'from you');
         const unitM = i18n && i18n.getLang() === 'ru' ? 'м' : i18n && i18n.getLang() === 'ka' ? 'მ' : 'm';
+        const locAr = global.TbilisiLocationAR;
+        const langCode = i18n ? i18n.getLang() : 'en';
+        let shoreTag = `${clickedSpot.shoreDistM} ${shSuffix}`;
+        if (userLocation && Number.isFinite(userLocation.lat) && locAr) {
+          const uDistM = locAr.haversineMeters(userLocation.lat, userLocation.lon, clickedSpot.lat, clickedSpot.lon);
+          const uBrg = Math.round(locAr.bearingDeg(userLocation.lat, userLocation.lon, clickedSpot.lat, clickedSpot.lon));
+          shoreTag = `${locAr.formatDistance(uDistM, langCode)} ${fromYouSuffix} · ${uBrg}°`;
+        }
         const tag = `${dPrefix} ${clickedSpot.recMinZ.toFixed(1)}–${clickedSpot.recMaxZ.toFixed(1)}${unitM}`;
-        const shoreTag = `${clickedSpot.shoreDistM} ${shSuffix}`;
         ctx.font = '700 10.5px "JetBrains Mono", monospace';
         const tw1 = ctx.measureText(tag).width;
         ctx.font = '600 9px "JetBrains Mono", monospace';
@@ -971,6 +981,73 @@
         ctx.font = '600 9px "JetBrains Mono", monospace';
         ctx.fillStyle = '#7dd3fc';
         ctx.fillText(shoreTag, cx, py + 24.5);
+      }
+
+      // 9c. Live GPS Location Blue Dot + Accuracy Ring + Heading Cone + Sightline to Active Target
+      if (userLocation && Number.isFinite(userLocation.lat) && Number.isFinite(userLocation.lon)) {
+        const [uxM, uyM] = bath.toMeters(userLocation.lon, userLocation.lat);
+        const [ux, uy] = worldToScreen(uxM, uyM);
+
+        // Sightline to active clicked spot (or selected top zone)
+        let tgtCoords = null;
+        if (clickedSpot) {
+          tgtCoords = worldToScreen(clickedSpot.mx, clickedSpot.my);
+        } else if (selectedAreaRank && cloudResult && cloudResult.suggestions) {
+          const area = cloudResult.suggestions.find((a) => a.rank === selectedAreaRank);
+          if (area) tgtCoords = worldToScreen(area.mx, area.my);
+        }
+        if (tgtCoords) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.68)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(ux, uy);
+          ctx.lineTo(tgtCoords[0], tgtCoords[1]);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Accuracy halo
+        const accPx = Math.max(10, Math.min(85, (userLocation.accuracyM || 12) * view.zoom));
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(ux, uy, accPx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Phone compass directional cone if heading is known
+        const hdg = phoneHeading != null ? phoneHeading : userLocation.gpsHeadingDeg;
+        if (hdg != null) {
+          const screenRad = (hdg - 90) * Math.PI / 180;
+          const coneGrad = ctx.createRadialGradient(ux, uy, 2, ux, uy, 42);
+          coneGrad.addColorStop(0, 'rgba(56, 189, 248, 0.48)');
+          coneGrad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+          ctx.fillStyle = coneGrad;
+          ctx.beginPath();
+          ctx.moveTo(ux, uy);
+          ctx.arc(ux, uy, 42, screenRad - 0.36, screenRad + 0.36);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Pulsing outer ring & crisp blue dot
+        const gpsPulse = 1 + 0.18 * Math.sin(animPhase * 4.0);
+        ctx.strokeStyle = 'rgba(34, 197, 94, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(ux, uy, 9 * gpsPulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#0ea5e9';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(ux, uy, 5.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
 
       // 10. Dynamic Scale Bar (bottom-left)

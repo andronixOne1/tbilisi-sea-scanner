@@ -1284,12 +1284,16 @@
       const sCur = segs[i];
       let vnx = sPrev.nx + sCur.nx;
       let vny = sPrev.ny + sCur.ny;
-      const vLen = Math.hypot(vnx, vny) || 1;
-      vnx /= vLen;
-      vny /= vLen;
-      // Miter clamp prevents extreme spikes at hairline piers
-      const dot = Math.max(0.45, vnx * sCur.nx + vny * sCur.ny);
-      vertNormals[i] = [vnx / dot, vny / dot];
+      const vLen = Math.hypot(vnx, vny);
+      if (vLen < 0.05) {
+        vertNormals[i] = [sCur.nx, sCur.ny];
+      } else {
+        vnx /= vLen;
+        vny /= vLen;
+        // Miter clamp prevents extreme spikes at hairline piers
+        const dot = Math.max(0.45, vnx * sCur.nx + vny * sCur.ny);
+        vertNormals[i] = [vnx / dot, vny / dot];
+      }
     }
 
     // Helper: circular arc-length distance along closed perimeter

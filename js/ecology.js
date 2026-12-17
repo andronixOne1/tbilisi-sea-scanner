@@ -1222,9 +1222,9 @@
   }
 
   function computeShoreFishingSpots(bath, windFields, cloudField, limno) {
-    const poly = bath.polyM;
-    const n = poly.length;
-    if (n < 3) return [];
+    const rawPoly = bath.polyM;
+    const rawN = rawPoly.length;
+    if (rawN < 3) return [];
 
     const windSpeed = limno.liveWindSpeed || 0;
     const wx = windFields.wx;
@@ -1232,8 +1232,30 @@
     // Upwind unit vector (direction from shoreline toward where wind arrives FROM)
     const ux = -wx;
     const uy = -wy;
+    const lakeSpan = bath.lakeSpanM || 2000;
 
-    const rawSegs = [];
+    // 1. Subdivide long straight shoreline edges (dams/embankments) for uniform meter-scale sampling
+    const maxSegLen = Math.max(12, Math.min(48, Math.round(lakeSpan / 95)));
+    const poly = [];
+    for (let i = 0; i < rawN; i++) {
+      const a = rawPoly[i];
+      const b = rawPoly[(i + 1) % rawN];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const steps = Math.max(1, Math.ceil(d / maxSegLen));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        poly.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    const n = poly.length;
+
+    // Precompute segment midpoints, lengths & exact inward water normals
+    const segs = new Array(n);
+    const cumS = new Float64Array(n);
+    let perimTotal = 0;
+    const castDists = lakeSpan < 650 ? [16, 30, 48] : lakeSpan < 1500 ? [24, 45, 70] : [40, 65, 90];
+    const probeNearM = Math.max(6, Math.round(castDists[0] * 0.45));
+
     for (let i = 0; i < n; i++) {
       const pA = poly[i];
       const pB = poly[(i + 1) % n];
@@ -1242,122 +1264,245 @@
       const len = Math.hypot(dx, dy) || 1;
       const mx = (pA[0] + pB[0]) * 0.5;
       const my = (pA[1] + pB[1]) * 0.5;
-
       let nx = -dy / len;
       let ny = dx / len;
-      // Evaluate castable water scaled cleanly to lake size (18-52m on tiny lakes, 40-90m on large reservoirs)
-      const castDists = (bath.lakeSpanM && bath.lakeSpanM < 650)
-        ? [16, 30, 48]
-        : (bath.lakeSpanM && bath.lakeSpanM < 1500)
-          ? [24, 45, 70]
-          : [40, 65, 90];
-      const probeNearM = Math.max(8, Math.round(castDists[0] * 0.6));
       if (!bath.sampleAtMeters(mx + nx * probeNearM, my + ny * probeNearM)) {
         if (bath.sampleAtMeters(mx - nx * probeNearM, my - ny * probeNearM)) {
           nx = -nx;
           ny = -ny;
         }
       }
-
-      const backWindDot = wx * nx + wy * ny;
-      const topo = bath.upwindRidgeShelter ? bath.upwindRidgeShelter(mx, my, ux, uy) : { shelter: 0, peakDh: 0 };
-      const ridgeShelter = topo.shelter || 0;
-
-      const s1 = bath.sampleAtMeters(mx + nx * castDists[0], my + ny * castDists[0]);
-      const s2 = bath.sampleAtMeters(mx + nx * castDists[1], my + ny * castDists[1]);
-      const s3 = bath.sampleAtMeters(mx + nx * castDists[2], my + ny * castDists[2]);
-      let castFish = 0;
-      let castDepth = 0;
-      for (const s of [s1, s2, s3]) {
-        if (s) {
-          castFish = Math.max(castFish, cloudField[s.idx] || 0);
-          castDepth = Math.max(castDepth, s.depth || 0);
-        }
-      }
-      const depthNorm = Math.min(8.0, bath.maxDepthCap || 8.0);
-      const shoreQuality = 0.65 * castFish + 0.35 * clamp01(castDepth / depthNorm);
-
-      // Actual open-water upwind fetch & SMB incoming wave height at castable nearshore zone
-      const shoreFetchM = bath.computeWaterFetchAt ? bath.computeWaterFetchAt(mx + nx * 35, my + ny * 35, ux, uy) : 100;
-      const effWindAtBank = windSpeed * (1 - 0.55 * ridgeShelter);
-      const shoreWaveM = (bath.smbWaveMetrics && backWindDot < 0.25)
-        ? bath.smbWaveMetrics(effWindAtBank, shoreFetchM, Math.max(1.5, castDepth)).hs
-        : 0;
-      const wavePenalty = clamp01((shoreWaveM - 0.14) / 0.32) * 0.24;
-
-      let rawScore;
-      if (windSpeed < 6) {
-        // Light/calm wind: gentle wind-from-back + hill shelter + fishable water
-        rawScore = 0.22 + backWindDot * 0.34 + ridgeShelter * 0.14 + (shoreQuality - 0.30) * 0.35;
-      } else {
-        // Moderate to strong wind: wind at back + mountain/ridge wind-block + wave fetch determine shore safety
-        const windFactor = clamp01((windSpeed - 6) / 24);
-        const windWeight = Math.min(0.92, 0.50 + windFactor * 0.34);
-        const ridgeBonus = ridgeShelter * (0.24 + windFactor * 0.24);
-        // Flat open plains/dams lose stability in stronger gusts unless wind is squarely at back
-        const flatExposurePenalty = (1 - ridgeShelter) * windFactor * Math.max(0, 0.45 - backWindDot) * 0.18;
-        rawScore = backWindDot * windWeight + ridgeBonus - flatExposurePenalty - wavePenalty + (shoreQuality - 0.30) * 0.30;
-      }
-
-      rawSegs.push({
-        ax: pA[0], ay: pA[1],
-        bx: pB[0], by: pB[1],
-        mx, my, nx, ny,
-        backWindDot,
-        ridgeShelter,
-        peakDh: topo.peakDh || 0,
-        shoreQuality,
-        rawScore
-      });
+      cumS[i] = perimTotal + len * 0.5;
+      perimTotal += len;
+      segs[i] = { ax: pA[0], ay: pA[1], bx: pB[0], by: pB[1], mx, my, len, nx, ny };
     }
 
-    // Circular smoothing along shoreline so green & yellow outlines form clean continuous runs
-    const out = [];
-    const radius = 4;
+    // Smooth vertex normals so adjacent segments connect without gaps at corners
+    const vertNormals = new Array(n);
     for (let i = 0; i < n; i++) {
-      let sumScore = 0;
-      let sumDot = 0;
-      let sumShelter = 0;
-      let wTot = 0;
-      for (let k = -radius; k <= radius; k++) {
-        const j = (i + k + n) % n;
-        const w = radius + 1 - Math.abs(k);
-        sumScore += rawSegs[j].rawScore * w;
-        sumDot += rawSegs[j].backWindDot * w;
-        sumShelter += rawSegs[j].ridgeShelter * w;
-        wTot += w;
-      }
-      const avgScore = sumScore / wTot;
-      const avgDot = sumDot / wTot;
-      const avgShelter = sumShelter / wTot;
+      const sPrev = segs[(i - 1 + n) % n];
+      const sCur = segs[i];
+      let vnx = sPrev.nx + sCur.nx;
+      let vny = sPrev.ny + sCur.ny;
+      const vLen = Math.hypot(vnx, vny) || 1;
+      vnx /= vLen;
+      vny /= vLen;
+      // Miter clamp prevents extreme spikes at hairline piers
+      const dot = Math.max(0.45, vnx * sCur.nx + vny * sCur.ny);
+      vertNormals[i] = [vnx / dot, vny / dot];
+    }
 
-      let tier = 'avoid';
-      if (windSpeed < 6) {
-        tier = (avgScore >= 0.30 && (avgDot >= 0.10 || avgShelter >= 0.32)) ? 'best' : 'okay';
+    // Helper: circular arc-length distance along closed perimeter
+    const arcDist = (s1, s2) => {
+      const rawD = Math.abs(s1 - s2);
+      return Math.min(rawD, perimTotal - rawD);
+    };
+
+    const curvSpanM = Math.max(45, Math.min(180, lakeSpan * 0.045));
+    const depthNorm = Math.min(8.0, bath.maxDepthCap || 8.0);
+    const coveProbeNear = Math.max(28, Math.min(115, lakeSpan * 0.045));
+    const coveProbeFar = Math.max(70, Math.min(260, lakeSpan * 0.11));
+
+    const rawEval = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = segs[i];
+      const { mx, my, nx, ny } = s;
+
+      // 2. Local shoreline surface curvature: + = recessed cove/bay, - = jutting cape/headland
+      let sumLx = 0, sumLy = 0, cCnt = 0;
+      for (let step = 1; step <= 18; step++) {
+        const jL = (i - step + n) % n;
+        const jR = (i + step) % n;
+        if (arcDist(cumS[i], cumS[jL]) <= curvSpanM) {
+          sumLx += segs[jL].mx; sumLy += segs[jL].my; cCnt++;
+        }
+        if (arcDist(cumS[i], cumS[jR]) <= curvSpanM) {
+          sumLx += segs[jR].mx; sumLy += segs[jR].my; cCnt++;
+        }
+      }
+      const chordX = cCnt > 0 ? sumLx / cCnt : mx;
+      const chordY = cCnt > 0 ? sumLy / cCnt : my;
+      const curvDispM = (chordX - mx) * nx + (chordY - my) * ny;
+      const curvNorm = Math.max(-1, Math.min(1, curvDispM / Math.max(18, curvSpanM * 0.38)));
+
+      const backWindDot = wx * nx + wy * ny;
+
+      // 3. Multi-ray 3D DEM terrain shelter + hillside wind-wrap leak & valley channeling
+      const topo = bath.upwindRidgeShelter
+        ? bath.upwindRidgeShelter(mx, my, ux, uy)
+        : { shelter: 0, centerShelter: 0, wrapLeak: 0, valleyFunnel: 0, peakDh: 0 };
+
+      // 4. Cove/bay wind-wrapping geometry: check whether land headlands block flanking ±35° / ±60° rays near the shore
+      const wrapAngles = [0, 32 * (Math.PI / 180), -32 * (Math.PI / 180), 58 * (Math.PI / 180), -58 * (Math.PI / 180)];
+      let landBlocks = 0;
+      for (const ang of wrapAngles) {
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const rx = ux * ca - uy * sa;
+        const ry = ux * sa + uy * ca;
+        const pMidX = mx + nx * 12;
+        const pMidY = my + ny * 12;
+        const hitNear = !bath.sampleAtMeters(pMidX + rx * coveProbeNear, pMidY + ry * coveProbeNear);
+        const hitFar = !bath.sampleAtMeters(pMidX + rx * coveProbeFar, pMidY + ry * coveProbeFar);
+        if (hitNear && hitFar) landBlocks += 1;
+        else if (hitNear || hitFar) landBlocks += 0.45;
+      }
+      const bayLandEnclosure = landBlocks / wrapAngles.length; // 0 = completely open water cone, 1 = deep enclosed cove/lee bay
+
+      // Concave bays create recirculating calm eddies unless wind funnels right into the mouth
+      const mouthEntryFactor = clamp01((-backWindDot - 0.15) / 0.85);
+      const coveShelter = curvNorm > 0
+        ? curvNorm * (0.28 + 0.36 * bayLandEnclosure) * (1 - 0.75 * mouthEntryFactor)
+        : bayLandEnclosure * 0.22 * (1 - 0.65 * mouthEntryFactor);
+
+      // Convex capes / peninsulas accelerate airflow around curved surface and shed wrap-around gusts onto flanks
+      const capeExposure = curvNorm < 0
+        ? (-curvNorm) * (1 - bayLandEnclosure * 0.65)
+        : 0;
+      // Direct bay funneling: wind blowing squarely into a concave bay traps chop & surges along the back bank
+      const bayFunnel = (curvNorm > 0.20 && mouthEntryFactor > 0.35)
+        ? curvNorm * mouthEntryFactor * 0.22
+        : 0;
+
+      // 5. Wrapped open-water fetch & incoming nearshore wave height (0°, ±22°, ±44°)
+      const probeX = mx + nx * Math.min(28, Math.max(10, lakeSpan * 0.015));
+      const probeY = my + ny * Math.min(28, Math.max(10, lakeSpan * 0.015));
+      const fetchInfo = bath.computeWrappedWaterFetchAt
+        ? bath.computeWrappedWaterFetchAt(probeX, probeY, ux, uy)
+        : {
+            weightedFetch: bath.computeWaterFetchAt ? bath.computeWaterFetchAt(probeX, probeY, ux, uy) : 100,
+            maxFetch: 100
+          };
+      const effFetchM = fetchInfo.weightedFetch * 0.72 + fetchInfo.maxFetch * 0.28;
+
+      const netRidgeShelter = Math.max(0, Math.min(1, (topo.shelter || 0) * (1 - capeExposure * 0.38)));
+      const totalShelter = clamp01(netRidgeShelter * 0.68 + coveShelter * 0.55 - (topo.valleyFunnel || 0) * 0.45);
+      const effWindAtBank = Math.max(0, windSpeed * (1 - 0.56 * totalShelter) * (1 + capeExposure * 0.24 + (topo.valleyFunnel || 0) * 0.20));
+
+      // Even cross-wind banks (backWindDot ~ 0) receive diffracted waves if wrapped upwind fetch is long!
+      const waveExposureFactor = clamp01((0.32 - backWindDot) / 1.15);
+      const shoreWaveM = (bath.smbWaveMetrics && waveExposureFactor > 0.05)
+        ? bath.smbWaveMetrics(effWindAtBank, effFetchM, Math.max(1.5, depthNorm * 0.35)).hs * Math.min(1, 0.35 + 0.65 * waveExposureFactor)
+        : 0;
+
+      // Castable fish & depth bonus
+      let castFish = 0;
+      let castDepth = 0;
+      for (const cd of castDists) {
+        const spProbe = bath.sampleAtMeters(mx + nx * cd, my + ny * cd);
+        if (spProbe) {
+          castFish = Math.max(castFish, cloudField[spProbe.idx] || 0);
+          castDepth = Math.max(castDepth, spProbe.depth || 0);
+        }
+      }
+      const shoreQuality = 0.65 * castFish + 0.35 * clamp01(castDepth / depthNorm);
+
+      // Unified wind-comfort & fishability score (-1.0 bad .. +1.0 best)
+      const wavePenalty = clamp01((shoreWaveM - 0.06) / 0.22) * 0.48;
+      const capePenalty = capeExposure * clamp01((windSpeed - 5) / 18) * 0.26;
+      const wrapPenalty = (topo.wrapLeak || 0) * Math.max(0, -backWindDot * 0.5 + 0.25) * clamp01((windSpeed - 6) / 20) * 0.18;
+
+      let rawScore;
+      if (windSpeed < 5.0) {
+        // Light air: hill/cove comfort + fishable castable water; slight penalty if flat windward shallows
+        rawScore = 0.20 + backWindDot * 0.28 + totalShelter * 0.26 - wavePenalty * 0.5 + (shoreQuality - 0.28) * 0.30;
       } else {
-        // True best spot requires leeward bank OR strong mountain lee protection without oncoming lake waves
-        const strongBackWithHill = avgDot >= 0.22 && avgScore >= 0.27 && (avgShelter >= 0.12 || avgDot >= 0.50);
-        const deepMountainLee = avgShelter >= 0.48 && avgDot >= 0.04 && avgScore >= 0.30;
-        if (strongBackWithHill || deepMountainLee) {
-          tier = 'best';
-        } else if ((avgDot >= -0.16 && avgScore >= -0.05) || (avgShelter >= 0.32 && avgDot >= -0.26 && avgScore >= 0.06)) {
-          tier = 'okay';
+        const windFactor = clamp01((windSpeed - 5) / 22);
+        const dirWeight = 0.42 + windFactor * 0.36;
+        const shelterBonus = totalShelter * (0.34 + windFactor * 0.30);
+        rawScore = backWindDot * dirWeight + shelterBonus - wavePenalty - capePenalty - bayFunnel - wrapPenalty + (shoreQuality - 0.28) * 0.22;
+      }
+
+      rawEval[i] = {
+        rawScore,
+        backWindDot,
+        netShelter: totalShelter,
+        coveShelter,
+        capeExposure,
+        shoreWaveM,
+        effWindAtBank
+      };
+    }
+
+    // 6. Arc-length Gaussian smoothing along closed perimeter (true meter-scale continuity inside coves & straights)
+    const sigmaM = Math.max(30, Math.min(92, lakeSpan * 0.024));
+    const maxArcR = sigmaM * 2.4;
+    const out = [];
+
+    for (let i = 0; i < n; i++) {
+      let sumScore = 0, sumDot = 0, sumShelt = 0, sumWave = 0, sumWrapWind = 0, wTot = 0;
+      const sCenter = cumS[i];
+
+      const addSample = (idx, weight) => {
+        const ev = rawEval[idx];
+        sumScore += ev.rawScore * weight;
+        sumDot += ev.backWindDot * weight;
+        sumShelt += ev.netShelter * weight;
+        sumWave += ev.shoreWaveM * weight;
+        sumWrapWind += ev.effWindAtBank * weight;
+        wTot += weight;
+      };
+      addSample(i, 1.0);
+
+      for (const dir of [-1, 1]) {
+        for (let step = 1; step <= 20; step++) {
+          const j = (i + dir * step + n) % n;
+          if (j === i) break;
+          const dArc = arcDist(sCenter, cumS[j]);
+          if (dArc > maxArcR) break;
+          const w = Math.exp(-0.5 * Math.pow(dArc / sigmaM, 2));
+          addSample(j, w);
         }
       }
 
-      if (tier !== 'avoid') {
-        out.push({
-          ax: rawSegs[i].ax,
-          ay: rawSegs[i].ay,
-          bx: rawSegs[i].bx,
-          by: rawSegs[i].by,
-          nx: rawSegs[i].nx,
-          ny: rawSegs[i].ny,
-          tier,
-          backWindDot: Number(avgDot.toFixed(2)),
-          ridgeShelter: Number(avgShelter.toFixed(2))
-        });
+      const avgScore = sumScore / wTot;
+      const avgDot = sumDot / wTot;
+      const avgShelt = sumShelt / wTot;
+      const avgWaveM = sumWave / wTot;
+      const avgEffWind = sumWrapWind / wTot;
+
+      // 3-Tier Classification: 'best' (Green), 'okay' (Yellow), 'bad' (Red)
+      let tier = 'bad';
+      if (windSpeed < 5.0) {
+        if (avgScore >= 0.26 && (avgDot >= 0.12 || avgShelt >= 0.48)) {
+          tier = 'best';
+        } else if (avgScore >= -0.02 || avgDot >= -0.55) {
+          tier = 'okay';
+        } else {
+          tier = 'bad';
+        }
+      } else {
+        const trueLeeOrShelter = (avgDot >= 0.34 && avgScore >= 0.34 && avgWaveM <= 0.075) ||
+          (avgShelt >= 0.56 && avgDot >= 0.06 && avgScore >= 0.36 && avgWaveM <= 0.08);
+        const manageableCrossOrWrap = avgScore >= -0.14 && avgWaveM <= 0.18 &&
+          (avgDot >= -0.36 || avgShelt >= 0.32 || avgEffWind <= 12);
+
+        if (trueLeeOrShelter) {
+          tier = 'best';
+        } else if (manageableCrossOrWrap) {
+          tier = 'okay';
+        } else {
+          tier = 'bad';
+        }
       }
+
+      const vna = vertNormals[i];
+      const vnb = vertNormals[(i + 1) % n];
+      out.push({
+        ax: segs[i].ax,
+        ay: segs[i].ay,
+        bx: segs[i].bx,
+        by: segs[i].by,
+        nx: segs[i].nx,
+        ny: segs[i].ny,
+        anx: vna[0],
+        any: vna[1],
+        bnx: vnb[0],
+        bny: vnb[1],
+        tier,
+        backWindDot: Number(avgDot.toFixed(2)),
+        ridgeShelter: Number(avgShelt.toFixed(2)),
+        shoreWaveM: Number(avgWaveM.toFixed(2))
+      });
     }
     return out;
   }

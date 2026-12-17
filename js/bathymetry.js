@@ -682,6 +682,29 @@
       return Math.max(stepM, fetchM);
     }
 
+    // Multi-angle wrapped water fetch (0°, ±22°, ±44°) captures waves & gusts wrapping around headlands into bays
+    function computeWrappedWaterFetchAt(mx, my, ux, uy) {
+      const rays = [
+        { ang: 0, w: 0.46 },
+        { ang: 22 * DEG_TO_RAD, w: 0.18 },
+        { ang: -22 * DEG_TO_RAD, w: 0.18 },
+        { ang: 44 * DEG_TO_RAD, w: 0.09 },
+        { ang: -44 * DEG_TO_RAD, w: 0.09 }
+      ];
+      let weightedFetch = 0;
+      let maxFetch = 0;
+      for (const ray of rays) {
+        const ca = Math.cos(ray.ang);
+        const sa = Math.sin(ray.ang);
+        const rx = ux * ca - uy * sa;
+        const ry = ux * sa + uy * ca;
+        const f = computeWaterFetchAt(mx, my, rx, ry);
+        weightedFetch += f * ray.w;
+        if (f > maxFetch) maxFetch = f;
+      }
+      return { weightedFetch, maxFetch };
+    }
+
     // Textbook USACE Sverdrup-Munk-Bretschneider (SMB) lake wave height (m) & wave-base depth (m)
     function smbWaveMetrics(windSpeedKmh, fetchM, waterDepth = 10) {
       const uMs = Math.max(0, windSpeedKmh) / 3.6;
@@ -810,51 +833,76 @@
     }
 
     function upwindRidgeShelter(mx, my, ux, uy) {
-      if (!tg || !tg.elevations) return { shelter: 0, peakDh: 0, maxSlope: 0 };
+      if (!tg || !tg.elevations) {
+        return { shelter: 0, centerShelter: 0, wrapLeak: 0, valleyFunnel: 0, peakDh: 0, maxSlope: 0 };
+      }
       const lakeElev = tg.lakeSurfaceM || 539;
-      // Upwind cone: straight upwind plus ±20 deg flanking rays
-      const c20 = 0.9397;
-      const s20 = 0.3420;
+      // 5-ray upwind cone: straight upwind (0°) + ±24° shoulders + ±52° lateral hillside wrap paths
       const rays = [
-        { rx: ux, ry: uy, w: 0.60, alive: true },
-        { rx: ux * c20 - uy * s20, ry: ux * s20 + uy * c20, w: 0.20, alive: true },
-        { rx: ux * c20 + uy * s20, ry: -ux * s20 + uy * c20, w: 0.20, alive: true }
-      ];
-      const steps = [75, 140, 280, 480, 750, 1100, 1550, 2100];
-      let maxEffSlope = 0;
-      let peakDh = 0;
+        { ang: 0, w: 0.40, role: 'center' },
+        { ang: 24 * DEG_TO_RAD, w: 0.18, role: 'shoulder' },
+        { ang: -24 * DEG_TO_RAD, w: 0.18, role: 'shoulder' },
+        { ang: 52 * DEG_TO_RAD, w: 0.12, role: 'flank' },
+        { ang: -52 * DEG_TO_RAD, w: 0.12, role: 'flank' }
+      ].map((r) => {
+        const ca = Math.cos(r.ang);
+        const sa = Math.sin(r.ang);
+        return {
+          ...r,
+          rx: ux * ca - uy * sa,
+          ry: ux * sa + uy * ca,
+          alive: true,
+          hitWater: false,
+          maxSlope: 0,
+          peakDh: 0
+        };
+      });
 
+      const steps = [65, 130, 260, 460, 750, 1150, 1650, 2250];
       for (const d of steps) {
-        let weightedSlope = 0;
-        let wSum = 0;
-        let stepPeakDh = 0;
         for (const ray of rays) {
           if (!ray.alive) continue;
           const sx = mx + ray.rx * d;
           const sy = my + ray.ry * d;
-          // If ray crosses open lake water, wind re-accelerates over water fetch -> cut terrain shelter along that ray
-          if (d >= 120 && sampleAtMeters(sx, sy)) {
+          // If ray travels over open lake water beyond 95m, wind re-accelerates over smooth surface -> stop terrain shelter on that ray
+          if (d >= 95 && sampleAtMeters(sx, sy)) {
             ray.alive = false;
+            ray.hitWater = true;
             continue;
           }
           const dh = Math.max(0, terrainElevationAt(sx, sy) - lakeElev);
-          const nearWeight = Math.exp(-d / 2400);
-          weightedSlope += (dh / d) * nearWeight * ray.w;
-          wSum += ray.w;
-          if (dh > stepPeakDh) stepPeakDh = dh;
-        }
-        if (wSum > 0) {
-          const avgSlope = weightedSlope / 1.0; // Unblocked ray fraction scales naturally if lake cuts off flanking rays
-          if (avgSlope > maxEffSlope) maxEffSlope = avgSlope;
-          if (stepPeakDh > peakDh) peakDh = stepPeakDh;
+          const nearWeight = Math.exp(-d / 2200);
+          const effSlope = (dh / d) * nearWeight;
+          if (effSlope > ray.maxSlope) ray.maxSlope = effSlope;
+          if (dh > ray.peakDh) ray.peakDh = dh;
         }
       }
 
-      const shelter = Math.max(0, Math.min(1, (maxEffSlope - 0.018) / 0.145));
+      const toShelter = (slp) => Math.max(0, Math.min(1, (slp - 0.016) / 0.135));
+      const cShelt = toShelter(rays[0].maxSlope);
+      const lShelt = (toShelter(rays[1].maxSlope) + toShelter(rays[2].maxSlope)) * 0.5;
+      const flankShelt = (toShelter(rays[3].maxSlope) + toShelter(rays[4].maxSlope)) * 0.5;
+
+      // Wrap leakage: if straight upwind is hilly/blocked, yet flanking ±24°/±52° paths dip low or cross open water,
+      // air flows AROUND the obstacle edges and wraps back into the shoreline behind it!
+      const blockedMinFlank = Math.min(lShelt, flankShelt);
+      const wrapLeak = Math.max(0, cShelt - blockedMinFlank) * 0.52 +
+        (rays.filter((r) => r.role !== 'center' && r.hitWater).length * 0.09);
+
+      // Valley/gorge channeling: steep cliffs on ±52° flanks with a lower corridor at 0° accelerate flow through the gap
+      const valleyFunnel = (flankShelt > 0.42 && cShelt < 0.22) ? Math.min(0.35, (flankShelt - cShelt) * 0.55) : 0;
+
+      const weightedRaw = cShelt * 0.42 + lShelt * 0.36 + flankShelt * 0.22;
+      const netShelter = Math.max(0, Math.min(1, weightedRaw - wrapLeak * 0.42 - valleyFunnel * 0.5));
+      const peakDh = Math.max(...rays.map((r) => r.peakDh));
+
       return {
-        shelter: Number(shelter.toFixed(3)),
+        shelter: Number(netShelter.toFixed(3)),
+        centerShelter: Number(cShelt.toFixed(3)),
+        wrapLeak: Number(Math.min(1, wrapLeak).toFixed(3)),
+        valleyFunnel: Number(valleyFunnel.toFixed(3)),
         peakDh: Math.round(peakDh),
-        maxSlope: Number(maxEffSlope.toFixed(3))
+        maxSlope: Number(rays[0].maxSlope.toFixed(3))
       };
     }
 
@@ -870,7 +918,7 @@
       applyMonthlyWaterShift,
       blendSonarPoints,
       terrainElevationAt, upwindRidgeShelter,
-      computeWaterFetchAt, smbWaveMetrics,
+      computeWaterFetchAt, computeWrappedWaterFetchAt, smbWaveMetrics,
       toMeters, toLonLat, cellToMeters, metersToGrid, sampleAtMeters, computeWindFields
     };
   }

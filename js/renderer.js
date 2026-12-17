@@ -704,9 +704,9 @@
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // 7b. Best (Green) & Okay (Yellow) Wind-Safe Shore Fishing Outlines
+      // 7b. Best (Green), Manageable (Yellow) & Bad/Exposed (Red) Wind-Wrap Shore Fishing Outlines
       if (layers.shoreSpots && cloudResult && Array.isArray(cloudResult.shoreSpots)) {
-        const offsetM = 3.5 / Math.max(0.04, view.zoom); // ~3.5px outward onto shoreline bank
+        const offsetM = 3.2 / Math.max(0.04, view.zoom); // ~3.2px outward onto shoreline bank
         const drawTier = (tierName, casingColor, strokeColor, lineW) => {
           const segs = cloudResult.shoreSpots.filter((s) => s.tier === tierName);
           if (segs.length === 0) return;
@@ -715,17 +715,21 @@
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
 
-          // Dark contrast casing so outline pops over both satellite & dark C-MAP
+          // Mitered vertex normals give continuous cornered runs around coves, capes & bays
           ctx.beginPath();
           for (let i = 0; i < segs.length; i++) {
             const s = segs[i];
-            const [sax, say] = worldToScreen(s.ax - s.nx * offsetM, s.ay - s.ny * offsetM);
-            const [sbx, sby] = worldToScreen(s.bx - s.nx * offsetM, s.by - s.ny * offsetM);
+            const anx = s.anx ?? s.nx;
+            const any = s.any ?? s.ny;
+            const bnx = s.bnx ?? s.nx;
+            const bny = s.bny ?? s.ny;
+            const [sax, say] = worldToScreen(s.ax - anx * offsetM, s.ay - any * offsetM);
+            const [sbx, sby] = worldToScreen(s.bx - bnx * offsetM, s.by - bny * offsetM);
             ctx.moveTo(sax, say);
             ctx.lineTo(sbx, sby);
           }
           ctx.strokeStyle = casingColor;
-          ctx.lineWidth = lineW + 3.0;
+          ctx.lineWidth = lineW + 2.8;
           ctx.stroke();
 
           ctx.strokeStyle = strokeColor;
@@ -734,8 +738,9 @@
           ctx.restore();
         };
 
-        drawTier('okay', 'rgba(7, 11, 20, 0.72)', '#facc15', 3.4);
-        drawTier('best', 'rgba(7, 11, 20, 0.78)', '#22c55e', 4.4);
+        drawTier('bad', 'rgba(7, 11, 20, 0.72)', '#ef4444', 3.2);
+        drawTier('okay', 'rgba(7, 11, 20, 0.75)', '#facc15', 3.6);
+        drawTier('best', 'rgba(7, 11, 20, 0.82)', '#22c55e', 4.4);
       }
 
       // 8. Subtle Landmark & Cloud Zone Annotations (with overlap avoidance)

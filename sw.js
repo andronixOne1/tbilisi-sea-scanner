@@ -1,8 +1,8 @@
-const CACHE_NAME = 'tss-pwa-v20';
+const CACHE_NAME = 'tss-pwa-v21';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=20',
+  './styles.css?v=21',
   './manifest.webmanifest?v=20',
   './icons/icon-192.png',
   './icons/icon-512.png',

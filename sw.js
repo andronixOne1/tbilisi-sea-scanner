@@ -1,21 +1,21 @@
-const CACHE_NAME = 'tss-pwa-v21';
+const CACHE_NAME = 'tss-pwa-v22';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=21',
-  './manifest.webmanifest?v=20',
+  './styles.css?v=22',
+  './manifest.webmanifest?v=22',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon-180.png',
-  './js/i18n.js?v=20',
-  './js/tbilisi_data.js?v=20',
-  './js/lakes_data.js?v=20',
-  './js/bathymetry.js?v=20',
-  './js/weather.js?v=20',
-  './js/ecology.js?v=20',
-  './js/renderer.js?v=20',
-  './js/location_ar.js?v=20',
-  './js/app.js?v=20'
+  './js/i18n.js?v=22',
+  './js/tbilisi_data.js?v=22',
+  './js/lakes_data.js?v=22',
+  './js/bathymetry.js?v=22',
+  './js/weather.js?v=22',
+  './js/ecology.js?v=22',
+  './js/renderer.js?v=22',
+  './js/location_ar.js?v=22',
+  './js/app.js?v=22'
 ];
 
 self.addEventListener('install', (event) => {

@@ -1829,7 +1829,7 @@
   updateCompassHUD();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js?v=20').catch(() => {});
+    navigator.serviceWorker.register('./sw.js?v=22').catch(() => {});
   }
   const installModal = document.getElementById('installAppModal');
   const btnInstallApp = document.getElementById('btnInstallApp');

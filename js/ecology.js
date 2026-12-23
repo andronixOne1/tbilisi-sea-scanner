@@ -1067,8 +1067,12 @@
         : 'Zero Pike fear (Turtle Lake): only 30+ cm Perch predation nudges 0–29 cm Perch toward wooden piers & macrophyte cover.';
     } else if (isLisi) {
       guildNote = sp === 'big_perch'
-        ? 'Virtually zero Pike & zero Zander suppression (Lisi Lake): 30+ cm Perch dominate open 2.2–3.8m basins & NE/NW weed margins.'
-        : 'Pike virtually non-existent on Lisi Lake: Small Perch shift gently toward piers & reed margins to avoid larger 30+ cm Perch.';
+        ? 'Sparse remnant Pike guild & zero Zander suppression (Lisi Lake): 30+ cm Perch dominate open 2.2–3.8m basins, with mild ambush avoidance near dense reeds.'
+        : sp === 'small_perch'
+          ? 'Sparse remnant Pike + 30+ cm Perch pressure (Lisi Lake): Small Perch stay close to piers, shallow reed pockets & weed edges.'
+          : sp === 'small_pike'
+            ? 'Scarce remnant Pike population (Lisi Lake): 45–65 cm Pike hold inside NE weed crescents, SW reed bays & the West creek inflow.'
+            : 'Scarce surviving trophy Pike (Lisi Lake): isolated 75+ cm Pike ambush along the deepest 2.4–3.8m reedbed drop-offs & bowl margins.';
     } else if (isAlgeti) {
       guildNote = sp === 'big_perch'
         ? 'Zero Pike, active Zander guild (Algeti): Zander displace 30+ cm Perch from murky corridors onto bright rocky points & creek shelves (Schulze et al. 2006).'
@@ -1104,7 +1108,7 @@
         keyDriverNote = `Skov & Koed (2004): 45–65cm pike hold inside emergent reed margins & submerged weed gaps (0.8–2.4m) to ambush prey and avoid larger pike.`;
       } else if (sp === 'big_perch') {
         targetDepthLabel = light.isTwilight ? '1.6–2.9 m (Weed / Pier Drop)' : `2.2–${bath.maxDepthCap || 3.6} m (Open Bowl / Piers)`;
-        keyDriverNote = `Persson & Eklöv (1995): liberated from Pike on ${isTurtle ? 'Turtle' : 'Lisi'}, 30+ cm Perch patrol open bowls, gravel shelves & pier drops.`;
+        keyDriverNote = `Persson & Eklöv (1995): ${isTurtle ? 'liberated from Pike on Turtle' : 'facing only sparse Pike competition on Lisi'}, 30+ cm Perch patrol open bowls, gravel shelves & pier drops.`;
       } else {
         targetDepthLabel = light.isTwilight ? '1.1–2.4 m (Piers / Reed Fringe)' : `1.5–${Math.min(3.2, bath.maxDepthCap || 3.2)} m (Cover / Piers)`;
         keyDriverNote = `Persson & Eklöv (1995): 0–29 cm Perch hug wooden piers, submerged weeds & shallow fringes away from hunting 30+ cm Perch.`;
